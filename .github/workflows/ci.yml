@@ -60,7 +60,8 @@ jobs:
               working-directory: frontend
 
             - name: Run TypeScript type check
-              run: npx tsc --noEmit
+              # tsconfig.json is a solution file with "files": [], so check each project explicitly
+              run: npx tsc -p tsconfig.app.json --noEmit && npx tsc -p tsconfig.node.json --noEmit
               working-directory: frontend
 
     lint-backend:
