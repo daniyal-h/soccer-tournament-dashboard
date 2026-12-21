@@ -16,5 +16,21 @@
             "Bash(git reset --hard *)",
             "Bash(git clean *)"
         ]
+    },
+    "hooks": {
+        "PostToolUse": [
+            {
+                "matcher": "Edit|Write|MultiEdit",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/format-edited-file.mjs\"",
+                        "shell": "bash",
+                        "timeout": 30,
+                        "statusMessage": "Formatting edited file"
+                    }
+                ]
+            }
+        ]
     }
 }
