@@ -1,6 +1,6 @@
 # Remediation Backlog
 
-Work deferred during agentic development onboarding (#183), prepared on 2026-12-21. No GitHub issues have been filed, and only items marked **Resolved** have been implemented. Once an item has an issue, track it there and add the issue number to the index.
+Work deferred during agentic development onboarding (#183), prepared on 2026-12-21. Only items marked **Implemented** or **Resolved** have been implemented. Once an item has an issue, track it there and add the issue number to the index.
 
 **Sources:**
 
@@ -17,6 +17,7 @@ Work deferred during agentic development onboarding (#183), prepared on 2026-12-
 | **Confirmed**   | The behaviour is wrong or contradicts a documented rule. Ready to scope                     |
 | **Investigate** | The code is as described, but the failure or its impact is unproven. Reproduce it first     |
 | **Improvement** | Verified technical debt or a design choice. Not a defect; doing nothing is a valid decision |
+| **Implemented** | Changed and verified locally; resolved once the pending check in the item passes           |
 | **Resolved**    | Fixed and verified. Kept for reference                                                      |
 
 ## Constraints for Every Item
@@ -32,7 +33,8 @@ The approval, testing and documentation rules in [CLAUDE.md](../../CLAUDE.md) ap
 | Priority | ID         | Item                                                      | Status      | Theme | Issue |
 | -------- | ---------- | --------------------------------------------------------- | ----------- | ----- | ----- |
 | High     | FR-1, FR-3 | Final rankings and the refresh window                     | Investigate | 1     | —     |
-| High     | D-1        | CI type check covers no files                             | Confirmed   | 2     | —     |
+| High     | D-1        | CI type check covers no files                             | Implemented | 2     | #184  |
+| High     | CD-1       | CD reports success without verifying the deploy           | Implemented | 2     | #184  |
 | High     | D-2        | Rate-limit client IP and admin token comparison           | Investigate | 3     | —     |
 | Medium   | D-4        | Team caches not invalidated on refresh                    | Confirmed   | 1     | —     |
 | Medium   | D-5        | Refresh rollback, overlap and stuck jobs                  | Investigate | 1     | —     |
@@ -41,9 +43,9 @@ The approval, testing and documentation rules in [CLAUDE.md](../../CLAUDE.md) ap
 | Medium   | D-6        | Compose does not apply migrations                         | Improvement | 4     | —     |
 | Medium   | D-8        | Integration tests never exercise migrations               | Improvement | 4     | —     |
 | Low      | FR-2       | Squad refresh leaves player details stale in other caches | Investigate | 1     | —     |
-| Low      | D-15       | Local `format:check` fails on CRLF files                  | Confirmed   | 2     | —     |
-| Low      | F-2        | ESLint scans the local coverage report                    | Confirmed   | 2     | —     |
-| Low      | D-10       | Toolchain and version alignment                           | Improvement | 2     | —     |
+| Low      | D-15       | Local `format:check` fails on CRLF files                  | Implemented | 2     | #184  |
+| Low      | F-2        | ESLint scans the local coverage report                    | Implemented | 2     | #184  |
+| Low      | D-10       | Toolchain and version alignment                           | Implemented | 2     | #184  |
 | Low      | D-13       | Seeding duplicates and Windows-only seeding               | Improvement | 4     | —     |
 | Low      | D-16       | `player_leaderboards.updated_at` has no trigger           | Improvement | 4     | —     |
 | Low      | D-3        | Frontend uses the wrong rate-limit error code             | Confirmed   | 5     | —     |
@@ -142,6 +144,22 @@ Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invali
 - [ ] The required check on `main` still matches.
 - [ ] The CLAUDE.md note about the ineffective command is still accurate.
 
+**Implementation (#184, 2026-12-21):** the job runs `npx tsc -p tsconfig.app.json --noEmit && npx tsc -p tsconfig.node.json --noEmit` (244 files in `src/`, plus `vite.config.ts`). Verified locally: it passes on current code and exits 2 on a deliberate type error. Pending: the first CI run.
+
+### CD-1: CD reports success without verifying the deploy (High, Confirmed)
+
+**Evidence:** `cd.yml` polled `/api/v1/health` straight after calling the deploy hook, so the old instance's answer passed the job before the new deploy was live, or when it failed. The hook deployed the branch tip rather than `github.sha`. `/api/v1/health` returns HTTP 200 with `"status": "error"` when a check fails, and `curl -sf` accepted that, in CD and in the CI smoke test. Production could be dispatched from any branch, with no link to a verified staging deploy.
+
+**Implementation (#184, 2026-12-21):**
+
+- `.github/scripts/render_deploy.py` deploys `github.sha` through the hook (once, never retried) and fails closed without a deploy ID. It follows the deploy through the Render API until `live`, checks the commit, and requires health status `ok`.
+- Production must run from `main`, for a commit whose staging deploy job succeeded.
+- Deploy runs are serialized per environment.
+- The CI smoke test applies the migrations and requires health status `ok`.
+- See [ADR 14](../decisions.md#14-backend-deploy-verification-render-api-with-staging-verified-promotion) and the README section "Backend Deployment Verification".
+
+Verified locally with mocked HTTP only (120 tests). The smoke sequence was checked on throwaway containers: before migration, the old check passed on a `"status": "error"` body and the new check failed. **Pending live verification:** the first successful staging deployment after merge, and the first production promotion.
+
 ### D-15: Local `format:check` fails on CRLF files (Low, Confirmed)
 
 **Evidence:** baseline [F-1](testing-baseline.md#existing-failures-and-warnings). Only local line endings differ; CI is unaffected.
@@ -153,6 +171,15 @@ Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invali
 - [ ] `npm run format:check` passes on a fresh Windows checkout with `core.autocrlf=true`, and still passes in CI.
 - [ ] The diff contains no unrelated renormalized files, and PowerShell scripts still run.
 
+**Implementation (#184, 2026-12-21):** a root `.gitattributes` with `* text=auto eol=lf` and `*.ps1 text eol=crlf`. Verified on a fresh `core.autocrlf=true` clone:
+
+- every text file is checked out with LF, and `.ps1` with CRLF
+- renormalizing stages no content changes
+- `format:check` and `ruff format --check` pass
+- `seed-all.ps1` parses
+
+Existing checkouts must check out their files again (see `frontend/README.md`, "Formatting"). Pending: the first CI run.
+
 ### F-2: ESLint scans the local coverage report (Low, Confirmed)
 
 **Evidence:** baseline [F-2](testing-baseline.md#existing-failures-and-warnings). `frontend/eslint.config.js` ignores only `dist`.
@@ -162,6 +189,8 @@ Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invali
 **Acceptance criteria:**
 
 - [ ] `npm run lint` reports no warnings after a local coverage run, and still lints `src/`.
+
+**Implementation (#184, 2026-12-21):** `globalIgnores(['dist', 'coverage'])`. Verified locally: there are no warnings with `coverage/` present, and a problem in a probe file under `src/` is still reported.
 
 ### D-10: Toolchain and version alignment (Low, Improvement)
 
@@ -182,6 +211,21 @@ Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invali
 - [ ] CI and Docker use the same Python version, and the Node version is pinned in one documented place.
 - [ ] The Sonar action uses a fixed version, and all required checks pass under their current names.
 - [ ] The frontend image installs from the lockfile.
+
+**Implementation (#184, 2026-12-21), excluding `strict`, which stays a separate task:**
+
+- `requirements.txt` is UTF-8 with the same 15 pins.
+- CI uses Python 3.13, the same as `backend/Dockerfile`.
+- `frontend/.nvmrc` pins Node 24, which CI reads through `node-version-file`. `engines.node: 24.x` in `frontend/package.json` sets the version for Vercel. `frontend/Dockerfile` uses `node:24-alpine` and `npm ci`, and every `setup-node` step is `@v6`.
+- The Sonar action is pinned to `v5.0.0`, its final release; its `action.yml` is identical to `@master`.
+
+Verified locally on Node 24, from a fresh checkout:
+
+- `npm ci` leaves the lockfile unchanged
+- lint, format check, both type checks, the 1,333 tests and the build pass
+- both Docker images build
+
+Pending: the first CI run.
 
 ## Theme 3: Security
 
