@@ -221,7 +221,7 @@ jobs:
             - name: Build and start stack
               run: docker compose up --build -d
 
-            - name: Wait for backend to be healthy
+            - name: Wait for backend to respond
               run: |
                   echo "Waiting for backend..."
                   for i in {1..30}; do
@@ -232,6 +232,25 @@ jobs:
                     sleep 2
                   done
                   echo "Backend failed to start"
+                  docker compose logs backend
+                  exit 1
+
+            # Compose overrides the image command that runs migrations, so apply them here
+            - name: Apply database migrations
+              run: docker compose exec -T backend alembic upgrade head
+
+            # HTTP 200 alone is not enough: /health reports failed checks in its JSON body
+            - name: Check backend health status
+              run: |
+                  for i in {1..10}; do
+                    body=$(curl -sf http://localhost:8000/api/v1/health || true)
+                    if [ -n "$body" ] && echo "$body" | jq -e '.status == "ok"' > /dev/null; then
+                      echo "Backend is healthy: $body"
+                      exit 0
+                    fi
+                    sleep 2
+                  done
+                  echo "Backend health check did not report status ok. Last response: ${body:-<none>}"
                   docker compose logs backend
                   exit 1
 

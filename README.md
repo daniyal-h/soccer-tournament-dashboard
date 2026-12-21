@@ -354,6 +354,8 @@ Every push to a feature branch runs linting and the full test suite via GitHub A
 feature branch → PR → CI (lint + test + SonarCloud) → merge to main → auto-deploy to staging → manual promotion to production
 ```
 
+The Docker build and smoke test job builds both images, applies the migrations with `alembic upgrade head`, and passes only when `/api/v1/health` reports `"status": "ok"`. An HTTP 200 alone is not enough.
+
 Cached API responses are stored in PostgreSQL with endpoint-specific TTL policies. Scheduled refresh jobs keep tournament data synchronized while minimizing external API usage.
 
 ---
