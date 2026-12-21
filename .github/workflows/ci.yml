@@ -90,6 +90,11 @@ jobs:
               run: ruff format --check .
               working-directory: backend
 
+            - name: Lint deploy scripts
+              run: |
+                  ruff check --config backend/pyproject.toml .github/scripts
+                  ruff format --check --config backend/pyproject.toml .github/scripts
+
     security-scan:
         name: Security scan
         runs-on: ubuntu-latest
@@ -165,6 +170,9 @@ jobs:
                   ALLOWED_ORIGINS: '["http://localhost:5173","http://localhost:3000"]'
                   API_FOOTBALL_API_KEY: test_api_key
                   ADMIN_TOKEN: test_token
+
+            - name: Run deploy script tests
+              run: python -m pytest .github/scripts -v -p no:cacheprovider
 
             - name: Upload backend coverage report
               uses: actions/upload-artifact@v4

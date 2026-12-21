@@ -252,3 +252,26 @@ Scheduled GitHub Actions runs proved unreliable for this workload: during a test
 - Tournaments outside their refresh window, such as concluded tournaments, are skipped and served from stored data.
 
 The current scheduling provider is cron-job.org; schedules are listed in the root README under "Scheduled Data Refresh".
+
+---
+
+## 14. Backend Deploy Verification: Render API with Staging-verified Promotion
+
+**Status:** Accepted (2026-12-21, #184).
+
+**Decision:** GitHub Actions is the only trigger for backend deploys. The CD workflow calls the Render deploy hook with the exact commit SHA, then follows that deploy through the Render API with a scoped, read-only API key. It reports success only when the deploy is live for the expected commit and `/api/v1/health` reports `"status": "ok"`. Production can be promoted only from `main`, and only for a commit with a successful staging deploy job.
+
+**Alternatives considered:**
+- Polling `/api/v1/health` after calling the hook (the previous approach)
+- Returning the deployed commit SHA from `/api/v1/health` and polling until it matches
+- Building one image in CI and deploying the same image to both environments
+
+**Reasoning:**
+
+The previous health polling reported success as soon as the old instance answered, so CD could go green before the new deploy was built, or even after it failed. `/api/v1/health` also returns HTTP 200 when its status is `error`.
+
+Returning the commit SHA from the health endpoint would add a setting and change the API contract. It would also turn a failed deploy into a timeout instead of an explicit failure. The Render API reports the deploy's own status and commit. A scoped key limited to "Deployment information: Read" can read that status but cannot trigger or change deploys. The hook triggers the deploy, is called once and is never retried, because Render documents no way to make a repeated hook request safe.
+
+The script fails closed: a hook response without a deploy ID, an unrecognised status, a SHA mismatch, an unhealthy backend or a timeout all fail the job. It does not search the deploy history for a matching deploy, because history cannot reliably tell this run's deploy apart from another deploy of the same commit.
+
+Building one image and promoting it would guarantee the same artifact in both environments. It would also need a container registry and image-backed Render services, which is more infrastructure than this project needs. Promotion is therefore "same commit, verified on staging" rather than "same artifact".

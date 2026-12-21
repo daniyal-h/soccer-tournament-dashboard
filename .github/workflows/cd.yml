@@ -8,6 +8,10 @@ on:
 
 permissions: {}
 
+# Deploys are triggered and verified by .github/scripts/render_deploy.py:
+# it deploys exactly github.sha through the Render deploy hook, waits for that
+# deploy to go live through the Render API, then requires /health status "ok".
+
 jobs:
     # ── Staging: auto-deploys on every push to main ────────────────────────────
 
@@ -18,23 +22,26 @@ jobs:
         if: github.event_name == 'push'
         runs-on: ubuntu-latest
         environment: Staging
+        timeout-minutes: 30
+        permissions:
+            contents: read
+        concurrency:
+            group: render-deploy-staging
+            cancel-in-progress: false
         steps:
-            - name: Trigger Render staging deploy hook
-              run: |
-                  curl -f -X POST "${{ secrets.RENDER_DEPLOY_HOOK }}"
+            - name: Checkout code
+              uses: actions/checkout@v5
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
 
-            - name: Wait for staging to be healthy
-              run: |
-                  echo "Waiting for staging backend to be healthy..."
-                  for i in {1..20}; do
-                    if curl -sf "${{ secrets.RENDER_BACKEND_URL }}/api/v1/health" > /dev/null; then
-                      echo "Staging backend is live"
-                      exit 0
-                    fi
-                    sleep 15
-                  done
-                  echo "Staging backend failed to become healthy"
-                  exit 1
+            - name: Deploy to staging and verify
+              run: python3 .github/scripts/render_deploy.py deploy
+              env:
+                  EXPECTED_SHA: ${{ github.sha }}
+                  RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+                  RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+                  RENDER_BACKEND_URL: ${{ secrets.RENDER_BACKEND_URL }}
 
     # ── Production: manual promotion via workflow_dispatch ─────────────────────
 
@@ -43,20 +50,37 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         runs-on: ubuntu-latest
         environment: Production
+        timeout-minutes: 30
+        permissions:
+            contents: read
+            actions: read
+        concurrency:
+            group: render-deploy-production
+            cancel-in-progress: false
         steps:
-            - name: Trigger Render production deploy hook
+            - name: Require main branch
               run: |
-                  curl -f -X POST "${{ secrets.RENDER_DEPLOY_HOOK }}"
+                  if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+                    echo "::error::Production deploys must be dispatched from main"
+                    exit 1
+                  fi
 
-            - name: Wait for production to be healthy
-              run: |
-                  echo "Waiting for production backend to be healthy..."
-                  for i in {1..20}; do
-                    if curl -sf "${{ secrets.RENDER_BACKEND_URL }}/api/v1/health" > /dev/null; then
-                      echo "Production backend is live"
-                      exit 0
-                    fi
-                    sleep 15
-                  done
-                  echo "Production backend failed to become healthy"
-                  exit 1
+            - name: Checkout code
+              uses: actions/checkout@v5
+              with:
+                  ref: ${{ github.sha }}
+                  persist-credentials: false
+
+            - name: Require a verified staging deploy of this commit
+              run: python3 .github/scripts/render_deploy.py verify-staging
+              env:
+                  EXPECTED_SHA: ${{ github.sha }}
+                  GITHUB_TOKEN: ${{ github.token }}
+
+            - name: Deploy to production and verify
+              run: python3 .github/scripts/render_deploy.py deploy
+              env:
+                  EXPECTED_SHA: ${{ github.sha }}
+                  RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+                  RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+                  RENDER_BACKEND_URL: ${{ secrets.RENDER_BACKEND_URL }}
