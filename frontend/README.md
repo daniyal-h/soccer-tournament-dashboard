@@ -1,6 +1,6 @@
 # Frontend
 
-React + TypeScript frontend for the Soccer Tournament Dashboard.
+React + TypeScript frontend for MatchTrack.
 
 Built with Vite, Tailwind CSS, React Router, and Sentry. The frontend communicates only with the FastAPI backend and never calls API-Football directly.
 
@@ -52,12 +52,18 @@ Create a `.env` file in `frontend/`:
 VITE_API_BASE_URL=http://localhost:8000/api/v1
 VITE_SENTRY_DSN=
 VITE_ENVIRONMENT=development
-VITE_ENABLE_BRACKET=false
 ```
+
+| Variable            | Required | Used in             | Purpose                                                    |
+| ------------------- | -------- | ------------------- | ---------------------------------------------------------- |
+| `VITE_API_BASE_URL` | Yes      | `src/api/client.ts` | Backend API base URL; the app throws on startup without it |
+| `VITE_SENTRY_DSN`   | No       | `src/main.tsx`      | Sentry DSN; leave empty to disable reporting               |
+| `VITE_ENVIRONMENT`  | No       | `src/main.tsx`      | Environment tag for Sentry events                          |
 
 Notes:
 
 - All frontend environment variables must start with `VITE_`
+- Vite inlines these values at build time, so changing them requires a rebuild (the Docker image receives `VITE_API_BASE_URL` as a build argument)
 - These values are exposed to the browser, so never include secrets
 - Do not include a trailing `/` for the API base URL
 
@@ -81,7 +87,7 @@ src/
   api/          raw backend API calls
   assets/       static assets
   components/   reusable UI components
-  config/       frontend config and feature flags
+  config/       reserved for frontend config (currently empty)
   constants/    app-wide constants including query keys and cache timings
   context/      React context providers
   hooks/        frontend business logic
@@ -119,7 +125,7 @@ TanStack Query is used for frontend request state, caching, retries, and backgro
 
 Backend caching and frontend caching serve different purposes:
 
-- Backend cache protects API-Football quota and stores server-side fallback data
+- Backend cache stores server responses in PostgreSQL to avoid rebuilding them from the database on every request (the API-Football quota is protected separately, because only the scheduled refresh jobs call API-Football)
 - Frontend cache improves navigation speed and avoids redundant backend requests
 
 ---
@@ -129,7 +135,8 @@ Backend caching and frontend caching serve different purposes:
 Sentry is integrated for error tracking and session replay.
 
 - Unhandled errors are captured automatically via `ErrorBoundary`
-- Failed API calls should be captured manually with `Sentry.captureException`
+- Failed API calls are shown to users through `ErrorState` and are not currently reported to Sentry; use `Sentry.captureException` where an error should be reported explicitly
+- Performance tracing samples 20% of transactions
 - Session replay is enabled for error events (100%) and 5% of sessions otherwise
 - `VITE_ENVIRONMENT` tags errors by environment in the Sentry dashboard
 - `VITE_SENTRY_DSN` is intentionally public — protection is handled via allowed domains in Sentry project settings
@@ -185,7 +192,7 @@ Run mutation testing:
 npm run test:mutation
 ```
 
-Results found in: [Mutation Testing Reports](/frontend/reports/mutation-testing.md).
+Stryker writes its HTML report to `reports/mutation/index.html` (gitignored). The analysed results are recorded in: [Mutation Testing Reports](/frontend/reports/mutation-testing.md).
 
 Local focused mutation runs may use `stryker.local.config.mjs`, which should remain untracked.
 
