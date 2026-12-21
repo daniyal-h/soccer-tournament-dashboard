@@ -116,6 +116,7 @@ The Bracket feature allows users to view the knockout stage progression for the 
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running
 - An [API-Football](https://www.api-football.com/) API key (free tier)
+- To run the tests and tooling on the host: Python 3.13 and Node.js 24 (pinned in [frontend/.nvmrc](frontend/.nvmrc)), the versions CI and the Docker images use
 
 ---
 

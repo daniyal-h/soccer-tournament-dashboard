@@ -24,6 +24,14 @@ Built with Vite, Tailwind CSS, React Router, and Sentry. The frontend communicat
 
 ## Setup
 
+Use Node.js 24. The version is pinned in three places that must stay in step:
+
+- [.nvmrc](.nvmrc), which CI reads
+- `engines.node` in [package.json](package.json), which Vercel uses for production builds (it takes precedence over the project setting) and npm checks on install
+- the `FROM node:` line in the [Dockerfile](Dockerfile)
+
+When you change `engines`, also update the root `engines` entry in `package-lock.json`.
+
 Install dependencies:
 
 ```bash
