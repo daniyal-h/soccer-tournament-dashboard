@@ -29,7 +29,7 @@ This document outlines the coding style and formatting conventions for this proj
 
 ### Frontend (TypeScript)
 
-Formatting is enforced automatically by Prettier on save. Configuration lives in `frontend/.prettierrc`. The rules below reflect that config.
+Formatting is enforced by Prettier: it runs on save through the workspace editor settings, and CI checks it with `npm run format:check`. Configuration lives in `frontend/.prettierrc`. Linting is enforced by ESLint (`frontend/eslint.config.js`, run in CI with `npm run lint`). The rules below reflect that config.
 
 - **Indentation:** 2 spaces. No tabs.
 - **Semicolons:** Always use semicolons at the end of statements.
@@ -38,15 +38,16 @@ Formatting is enforced automatically by Prettier on save. Configuration lives in
 - **Variable declarations:** Use `const` by default. Use `let` only when reassignment is required. Never use `var`.
 - **Trailing commas:** Add trailing commas in multiline arrays and objects.
 - **Braces:** Always use curly braces for `if`, `else`, `for`, and `while` blocks, even for single-line bodies.
+- **Imports:** Use the `@/` alias for imports from `src/`. Import order is enforced by `eslint-plugin-simple-import-sort` in these groups, separated by a blank line: `react` and external packages, then `@/components`, `@/context`, `@/hooks`, `@/api`, `@/types`, `@/constants`, `@/lib`, and finally relative imports. Run `npm run lint -- --fix` to sort automatically.
 
 ### Backend (Python)
 
-Formatting is enforced automatically by Black on save. Configuration lives in `backend/pyproject.toml`. The rules below reflect that config.
+Formatting and linting are enforced by Ruff: it runs on save through the workspace editor settings, and CI checks it with `ruff check .` and `ruff format --check .`. Configuration lives in `backend/pyproject.toml` (`line-length = 100`; lint rules `E` pycodestyle, `F` pyflakes and `I` import sorting). The rules below reflect that config.
 
 - **Indentation:** 4 spaces. No tabs.
-- **Quotes:** Single quotes for strings unless the string contains a single quote, in which case use double quotes.
+- **Quotes:** Double quotes for strings, the Ruff formatter default. Use single quotes only when the string itself contains double quotes.
 - **Line length:** Keep lines under 100 characters.
-- **Imports:** Group in this order, separated by a blank line: standard library first, third-party packages second, local imports third.
+- **Imports:** Group in this order, separated by a blank line: standard library first, third-party packages second, local imports third. Ruff's `I` rule enforces this ordering; run `ruff check --fix .` to sort automatically.
 - **Type hints:** Always annotate function parameters and return types.
 - **F-strings:** Use f-strings for string formatting. Avoid `.format()` and `%` formatting.
 
@@ -72,25 +73,27 @@ function MatchCard({ homeTeam, awayTeam, kickoffTime }: MatchCardProps) {
 ```
 
 - **Tailwind className ordering:** Group structural classes first (layout, flex, grid), then visual styling (colors, typography, borders).
-- **Async data fetching:** Use custom hooks or React Query. Keep data fetching out of component bodies.
+- **Async data fetching:** Keep data fetching out of component bodies. Each resource has an API function in `src/api/` (built on `apiGet` in `src/api/client.ts`, with runtime type guards for the response) and a feature hook in `src/hooks/` that wraps the shared `useApiQuery` hook. Query keys and stale times are defined centrally in `src/constants/queries.ts`; every value that shapes a request belongs in its query key.
 
 ---
 
 ## 5. Backend (Python and FastAPI)
 
-- **Async:** Use `async def` for route handlers that call external services or the database. Use `def` for synchronous utility functions.
-- **Error handling:** Always wrap route handler logic in try/except blocks. Log the error before returning an HTTP exception. Never let unhandled exceptions reach the client silently.
+- **Sync route handlers:** Route handlers are plain `def` functions. The database layer (SQLAlchemy `Session` with psycopg2) and the API-Football client (`requests`) are synchronous, and FastAPI runs `def` handlers in a thread pool so they do not block the event loop. Use `async def` only for code that awaits, such as middleware.
+- **Error handling:** Route handlers do not use try/except. Services raise `AppError` subclasses from `app/schemas/errors.py` (`NotFoundError`, `UnauthorizedError`, ...), and the central `app_error_handler` registered in `app/main.py` converts them into the standard `{"error": {"status", "code", "message"}}` response. Add a new `AppError` subclass rather than raising `HTTPException` directly. Unhandled exceptions are reported to Sentry when `SENTRY_DSN` is set.
+- **Rate limiting:** Decorate each route with `@limiter.limit(...)` below the route decorator. slowapi needs the `request: Request` parameter in the handler signature.
 
 ```python
-@router.get('/matches')
-async def get_matches(db: Session = Depends(get_db)):
-    try:
-        return await match_service.get_all(db)
-    except Exception as e:
-        logger.error(f'Failed to fetch matches: {e}')
-        raise HTTPException(status_code=500, detail='Internal server error')
+@router.get("/{tournament_id}/matches", response_model=list[MatchResponse])
+@limiter.limit("60/minute")
+def get_matches(
+    request: Request,
+    db: Annotated[Session, Depends(get_db)],
+    tournament_id: Annotated[int, Path(gt=0)],
+):
+    return matches_service.get_matches(db, tournament_id)
 ```
 
-- **Dependency injection:** Use FastAPI's `Depends()` for database sessions and shared dependencies. Never instantiate dependencies inside route handlers directly.
-- **Layer separation:** Routes call services. Services call repositories. Repositories handle all database queries. No database logic in route handlers.
+- **Dependency injection:** Use FastAPI's `Depends()` with `Annotated` for database sessions and shared dependencies (for example `db: Annotated[Session, Depends(get_db)]`). Never instantiate dependencies inside route handlers directly.
+- **Layer separation:** Routes call services. Services call repositories. Repositories handle all database queries. No database logic in route handlers. Services are imported as modules (for example `from app.api.v1.services import matches as matches_service`).
 - **Environment variables:** All secrets and configuration values must be read from environment variables via a settings module. Nothing sensitive is hardcoded or committed to the repository.
