@@ -1,6 +1,6 @@
 # Remediation Backlog
 
-Work deferred during agentic development onboarding (#183), prepared on 2026-12-21. Nothing here has been implemented, and no GitHub issues have been filed. Once an item has an issue, track it there and add the issue number to the index.
+Work deferred during agentic development onboarding (#183), prepared on 2026-12-21. No GitHub issues have been filed, and only items marked **Resolved** have been implemented. Once an item has an issue, track it there and add the issue number to the index.
 
 **Sources:**
 
@@ -17,6 +17,7 @@ Work deferred during agentic development onboarding (#183), prepared on 2026-12-
 | **Confirmed**   | The behaviour is wrong or contradicts a documented rule. Ready to scope                     |
 | **Investigate** | The code is as described, but the failure or its impact is unproven. Reproduce it first     |
 | **Improvement** | Verified technical debt or a design choice. Not a defect; doing nothing is a valid decision |
+| **Resolved**    | Fixed and verified. Kept for reference                                                      |
 
 ## Constraints for Every Item
 
@@ -36,7 +37,7 @@ The approval, testing and documentation rules in [CLAUDE.md](../../CLAUDE.md) ap
 | Medium   | D-4        | Team caches not invalidated on refresh                    | Confirmed   | 1     | —     |
 | Medium   | D-5        | Refresh rollback, overlap and stuck jobs                  | Investigate | 1     | —     |
 | Medium   | FR-4       | Schedule page does not poll during live matches           | Confirmed   | 1     | —     |
-| Medium   | BL-1       | README `SENTRY_DSN` sample stops the backend starting     | Confirmed   | 4     | —     |
+| Medium   | BL-1       | README `SENTRY_DSN` sample stops the backend starting     | Resolved    | 4     | —     |
 | Medium   | D-6        | Compose does not apply migrations                         | Improvement | 4     | —     |
 | Medium   | D-8        | Integration tests never exercise migrations               | Improvement | 4     | —     |
 | Low      | FR-2       | Squad refresh leaves player details stale in other caches | Investigate | 1     | —     |
@@ -198,16 +199,11 @@ Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invali
 
 ## Theme 4: Environment, Database and Migrations
 
-### BL-1: README `SENTRY_DSN` sample stops the backend starting (Medium, Confirmed)
+### BL-1: README `SENTRY_DSN` sample stops the backend starting (Medium, Resolved)
 
-**Evidence:** `README.md:151` reads `SENTRY_DSN=          # optional, leave empty to disable`. python-dotenv, which loads the settings file, returns `# optional, leave empty to disable` as the value. `backend/app/main.py:14` then treats Sentry as configured, and the Sentry SDK rejects the value with `BadDsn`. Parsing and rejection were each confirmed in isolation; the backend was not started with this file. The sample in `backend/README.md` is correct.
+**Evidence:** the root README's sample had a comment after `SENTRY_DSN=`. python-dotenv returned the comment as the value, and the Sentry SDK rejected it with `BadDsn` when the app loaded.
 
-**Scope:** move the comment to its own line in `README.md`. The backend `.env.example` is already updated (see [Environment Templates](#environment-templates)).
-
-**Acceptance criteria:**
-
-- [ ] No environment sample has a comment on the same line as a value.
-- [ ] The backend starts with the README sample copied as written.
+**Resolution (2026-12-21):** the comment is on its own line in `README.md`, and the backend `.env.example` was updated as well. The app fails to load with the old sample's values and loads with the new ones. No README sample has a comment on the same line as a value.
 
 ### D-6: Compose does not apply migrations (Medium, Improvement)
 

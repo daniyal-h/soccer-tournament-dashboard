@@ -148,7 +148,8 @@ Used when running the backend directly (e.g. `uvicorn`):
 ```env
 API_FOOTBALL_API_KEY=your_api_key_here
 DATABASE_URL=postgresql://app_user:app_password@localhost:5432/app_db
-SENTRY_DSN=          # optional, leave empty to disable
+# Optional: leave empty to disable Sentry
+SENTRY_DSN=
 ENVIRONMENT=development
 VERSION=0.1.0
 ADMIN_TOKEN=your_admin_token_here
