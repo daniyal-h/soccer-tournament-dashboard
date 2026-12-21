@@ -2,6 +2,8 @@
 
 Everything to complete before writing a single line of application code. Work through this top to bottom. Each section builds on the previous one.
 
+> **Historical record (noted 2026-12-20):** This checklist was written before development began (first committed 2026-04-27, last updated 2026-05-27) and is kept as a record of the original setup plan. Several items were later changed, including: Ruff replaced Black, the database is hosted on Neon rather than Render PostgreSQL, the GitHub Actions cron job was replaced by admin refresh endpoints triggered by an external scheduler, and the planned `ARCHITECTURE.md`, `DECISIONS.md` and `TEST-PLAN.md` exist as [`decisions.md`](decisions.md) and [`test-plan.md`](test-plan.md) (there is no separate architecture document). For the current state, see the [root README](../README.md) and [`decisions.md`](decisions.md).
+
 ---
 
 ## 1. GitHub Repository

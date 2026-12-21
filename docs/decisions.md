@@ -2,6 +2,8 @@
 
 This document records every significant technical decision made in this project, the alternatives considered, and the reasoning behind each choice. The goal is to make the thinking behind the codebase visible to anyone reading it, including future contributors and anyone reviewing this project.
 
+Each record describes the decision as it was made at the time. When later work amends or supersedes part of a decision, the original text is kept and a dated **Status** line and **Update** note are added to that record. Records without a Status line remain in effect as written.
+
 ---
 
 ## 1. Backend Language: Python with FastAPI
@@ -24,6 +26,8 @@ Using Python on the backend alongside TypeScript on the frontend demonstrates st
 
 ## 2. Database: PostgreSQL
 
+**Status:** Accepted, amended 2026-12-20 (Global Search dropped)
+
 **Decision:** Use PostgreSQL as the primary database.
 
 **Alternatives considered:**
@@ -37,6 +41,8 @@ MongoDB and NoSQL experience already exists from a prior co-op where it was used
 PostgreSQL also provides full-text search via `tsvector` and `tsquery` which powers the Global Search feature without needing a separate search service. This keeps the stack simple while still delivering a real search implementation.
 
 SQLite was ruled out because it is not suitable for a deployed production environment with concurrent requests.
+
+**Update (2026-12-20):** The Global Search feature was dropped, and its backend files were removed on 2026-06-29 (`fbf6735`, `9b8fb93`, merged in #170). `tsvector` full-text search is therefore not used. The choice of PostgreSQL as the primary database is unchanged.
 
 ---
 
@@ -59,6 +65,8 @@ Vercel preview deployments also mean every PR has a live URL that can be reviewe
 
 ## 4. Backend Hosting: Render with Docker
 
+**Status:** Accepted, amended 2026-12-20 (database hosted on Neon)
+
 **Decision:** Deploy the FastAPI backend on Render using a Docker container.
 
 **Alternatives considered:**
@@ -73,6 +81,8 @@ Render supports Docker deployments on its free tier, which means the same `docke
 Render also provides a managed PostgreSQL database on the free tier, which means the backend and database are co-located on the same platform and the connection between them is straightforward to configure.
 
 Railway and Fly.io are both strong alternatives but Render was chosen for its simplicity and the convenience of having the database and backend on the same platform.
+
+**Update (2026-12-20):** The backend is still deployed on Render with Docker, but the PostgreSQL database is hosted on Neon rather than Render's managed PostgreSQL. Neon is first referenced in the repository on 2026-06-07 (#105 to #107), including the guard in `backend/alembic/env.py` that refuses to run migrations against a `neon.tech` URL when `ENVIRONMENT=development`. The database moved to Neon because its free tier did not expire, whereas a free Render PostgreSQL database expires after a limited period.
 
 ---
 
@@ -95,6 +105,8 @@ football-data.org was considered but has less comprehensive player statistics co
 
 ## 6. Caching Strategy: PostgreSQL Response Cache
 
+**Status:** Accepted, amended 2026-12-20 (cache contents and stale fallback)
+
 **Decision:** Cache all API-Football responses in PostgreSQL with a TTL per data type.
 
 **Alternatives considered:**
@@ -110,9 +122,18 @@ Redis would be a more conventional caching solution but adds another service to 
 
 A stale fallback is also implemented: if API-Football is unavailable when the cache expires, the last known good response is served with a "data may be delayed" notice rather than returning an error to the user.
 
+**Update (2026-12-20):** The PostgreSQL cache and the reasoning for choosing it over Redis still hold, but what is cached changed once data refresh moved into scheduled jobs (ADR 13):
+
+- User-facing requests never call API-Football. API-Football is called only by the admin refresh jobs, which write to the database and invalidate affected cache entries.
+- `cache_entries` stores the backend's own response payloads, built from the database, with TTLs chosen per data type and tournament phase.
+- There is no stale fallback of cached API-Football responses: an expired entry is rebuilt from the database.
+- The "data may be delayed" notice exists for match events only. It is based on how recently the match events refresh job succeeded (#105, 2026-06-07).
+
 ---
 
 ## 7. Player Stats: Daily Seed Job via GitHub Actions
+
+**Status:** Superseded by [ADR 13](#13-data-refresh-authenticated-admin-endpoints-triggered-by-an-external-scheduler) (2026-06-02)
 
 **Decision:** Pre-seed all player statistics into PostgreSQL once per day via a scheduled GitHub Actions workflow rather than fetching on demand.
 
@@ -125,6 +146,8 @@ A stale fallback is also implemented: if API-Football is unavailable when the ca
 Fetching player stats for all 48 World Cup teams requires 48 separate API requests (one per team). Doing this on demand when a user visits the leaderboard would exhaust the entire free tier daily quota in a single page load. Pre-seeding on a daily schedule means the quota is used once per day in a controlled, predictable way.
 
 The trade-off is that player stats are updated daily rather than in real time. This is acceptable because player statistics (goals, assists, cards) only change when a match is played, which happens a few times per day at most during the tournament. A "stats updated daily" label on the leaderboard sets the correct expectation for users.
+
+**Update (2026-12-20):** A scheduled GitHub Actions workflow (`.github/workflows/refresh.yml`) was used for data refresh from 2026-05-22. It ran database-side refresh scripts for standings, and later matches, every 5 minutes; the repository history shows no daily player statistics job in it. The schedule was halted in #97 (2026-06-01) because scheduled runs proved unreliable (see ADR 13), and the workflow and scripts were removed in #98 (2026-06-02), when refresh logic moved into the backend behind authenticated HTTP endpoints (ADR 13). Player data is now refreshed daily through `refresh-team-squads` and `refresh-player-leaderboards`. The "stats updated daily" label was not implemented. The quota reasoning above still motivates the daily cadence.
 
 ---
 
@@ -148,6 +171,8 @@ A backend user session was ruled out because the app has no authentication syste
 
 ## 9. Sorting: Server-side via Database Query
 
+**Status:** Accepted, amended 2026-12-20 (leaderboard shape)
+
 **Decision:** Sort player leaderboard results server-side via a PostgreSQL `ORDER BY` query rather than client-side in React.
 
 **Alternatives considered:**
@@ -158,6 +183,8 @@ A backend user session was ruled out because the app has no authentication syste
 Client-side sorting only operates on the data that has already been fetched. If the backend returns the top 10 players sorted by goals and the user then sorts by assists, the result is the top 10 assist providers within that goals-sorted subset, not the actual top 10 assist providers in the tournament. This produces incorrect rankings.
 
 Server-side sorting ensures the database applies the sort across all players before returning the top 10, which guarantees correct results regardless of which column the user sorts by. Each sort triggers a new request to the backend with the sort parameter, and the backend queries the database accordingly.
+
+**Update (2026-12-20):** The principle is unchanged, but the implemented leaderboard differs in shape. Each category (`goals`, `assists`, `yellow_cards`) is a separate request with a `category` parameter, and the backend returns the top 20 rows for that category, ordered by the stored `rank` (`ORDER BY rank LIMIT 20`). Ranks come from API-Football's top-player endpoints during the leaderboard refresh, rather than from sorting all players' statistics in the database.
 
 ---
 
@@ -203,3 +230,25 @@ Flat routes with no versioning make breaking changes significantly harder to man
 The World Cup begins in June 2026, which means there is no live World Cup data available during development. By making the architecture tournament-agnostic, any tournament supported by API-Football (Champions League, domestic leagues, Copa America) can be used as a data source during development and testing. A dropdown in the navbar allows the user to select the tournament, with World Cup 2026 as the default.
 
 Hardcoding the tournament would have made it impossible to test against real live data before the tournament begins and would have produced a less reusable and less interesting architecture.
+
+---
+
+## 13. Data Refresh: Authenticated Admin Endpoints Triggered by an External Scheduler
+
+**Status:** Accepted (2026-06-02, #98). Supersedes ADR 7. Recorded 2026-12-20.
+
+**Decision:** All tournament data refresh logic lives in the backend and runs when an external scheduler calls authenticated admin endpoints (`POST /api/v1/admin/tournaments/refresh-*` with `Authorization: Bearer <ADMIN_TOKEN>`). The application contains no scheduler of its own.
+
+**Alternatives considered:**
+- Scheduled GitHub Actions workflows running database-side refresh scripts (the approach used from 2026-05-22 until #97 and #98; see ADR 7)
+
+**Reasoning:**
+
+Scheduled GitHub Actions runs proved unreliable for this workload: during a test with a 5-minute schedule, the workflow ran only three times in ten hours. The schedule was halted in #97, and #98 decoupled refresh from any particular scheduler by moving the logic into the backend behind HTTP endpoints, "so any cron job can trigger update". Keeping the logic behind HTTP endpoints means:
+
+- API-Football access, transformation, database writes and cache invalidation are all owned by the backend, reusing its services and repositories.
+- The scheduler only triggers endpoints. It holds the admin token but no API-Football credentials or refresh logic, so it can be replaced without code changes.
+- Refresh endpoints are rate limited (3/min) and each run is recorded in the `refresh_jobs` table. One tournament failing does not stop the others.
+- Tournaments outside their refresh window, such as concluded tournaments, are skipped and served from stored data.
+
+The current scheduling provider is cron-job.org; schedules are listed in the root README under "Scheduled Data Refresh".
