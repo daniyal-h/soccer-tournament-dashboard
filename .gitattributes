@@ -1,0 +1,7 @@
+# Normalize line endings: the repository stores LF, and checkouts use LF on every
+# platform, so Prettier and Ruff give the same result on Windows as in CI.
+# Git detects binary files (images, PDFs) automatically and leaves them unchanged.
+* text=auto eol=lf
+
+# Windows PowerShell scripts keep CRLF in the working copy.
+*.ps1 text eol=crlf

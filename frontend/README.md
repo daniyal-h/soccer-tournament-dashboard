@@ -24,6 +24,14 @@ Built with Vite, Tailwind CSS, React Router, and Sentry. The frontend communicat
 
 ## Setup
 
+Use Node.js 24. The version is pinned in three places that must stay in step:
+
+- [.nvmrc](.nvmrc), which CI reads
+- `engines.node` in [package.json](package.json), which Vercel uses for production builds (it takes precedence over the project setting) and npm checks on install
+- the `FROM node:` line in the [Dockerfile](Dockerfile)
+
+When you change `engines`, also update the root `engines` entry in `package-lock.json`.
+
 Install dependencies:
 
 ```bash
@@ -231,6 +239,13 @@ Formatting rules are defined in:
 
 ```txt
 .prettierrc
+```
+
+The repository's [.gitattributes](../.gitattributes) checks text files out with LF line endings on every platform, which Prettier expects. A Windows checkout made before `.gitattributes` was added keeps its CRLF files, and `format:check` reports them, until they are checked out again. With no uncommitted changes (check `git status` first), run this from the repository root in Git Bash. It deletes the tracked files and checks them out again:
+
+```bash
+git ls-files -z | xargs -0 rm -f
+git checkout -- .
 ```
 
 ---

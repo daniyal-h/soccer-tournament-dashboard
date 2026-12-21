@@ -116,6 +116,7 @@ The Bracket feature allows users to view the knockout stage progression for the 
 
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running
 - An [API-Football](https://www.api-football.com/) API key (free tier)
+- To run the tests and tooling on the host: Python 3.13 and Node.js 24 (pinned in [frontend/.nvmrc](frontend/.nvmrc)), the versions CI and the Docker images use
 
 ---
 
@@ -315,6 +316,12 @@ pytest tests/unit         # unit tests only
 pytest tests/integration  # integration tests; requires a running Docker daemon
 ```
 
+Run the CD deploy script tests (from the repository root, in the same environment). All HTTP is mocked:
+
+```bash
+python -m pytest .github/scripts
+```
+
 Run backend mutation tests:
 
 ```bash
@@ -352,6 +359,35 @@ Every push to a feature branch runs linting and the full test suite via GitHub A
 ```
 feature branch → PR → CI (lint + test + SonarCloud) → merge to main → auto-deploy to staging → manual promotion to production
 ```
+
+The Docker build and smoke test job builds both images, applies the migrations with `alembic upgrade head`, and passes only when `/api/v1/health` reports `"status": "ok"`. An HTTP 200 alone is not enough.
+
+### Backend Deployment Verification
+
+GitHub Actions is the only deployment trigger for the Render backend services; Render auto-deploy is off. The CD workflow ([.github/workflows/cd.yml](.github/workflows/cd.yml)) runs [.github/scripts/render_deploy.py](.github/scripts/render_deploy.py), which:
+
+1. Calls the environment's Render deploy hook once, with `ref` set to the exact commit (`github.sha`). The hook request is never retried.
+2. Fails if the hook does not return a deploy ID. For example, HTTP 202 means another deploy is already in progress.
+3. Polls the Render API until that deploy is `live`. It fails on a failed, cancelled, superseded or unrecognised status, and after 25 minutes.
+4. Checks that the live deploy is for the expected commit, and that the backend's `/api/v1/health` reports `"status": "ok"`.
+
+Each environment deploys one commit at a time; a newer run waits for the current one to finish.
+
+**Promotion to production** is a manual `workflow_dispatch` run of the CD workflow. It fails unless it runs from `main` and the same commit already has a successful staging deploy job, from a push run of the CD workflow on `main`. To promote, wait for the staging deploy of the latest `main` commit to succeed, then run the workflow. Commits deployed before this verification was added (#184) also count as staging-verified.
+
+**GitHub environment secrets** (set separately in the `Staging` and `Production` environments):
+
+| Secret               | Purpose                                                                                                          |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `RENDER_DEPLOY_HOOK` | Deploy hook URL of the environment's Render service (`https://api.render.com/deploy/srv-...?key=...`)            |
+| `RENDER_BACKEND_URL` | HTTPS base URL of the environment's backend, used for the health check                                           |
+| `RENDER_API_KEY`     | Scoped Render API key from the services' workspace, with only the Deploys permission "Deployment information: Read" |
+
+**Manual configuration** (outside the repository):
+
+- Both Render backend services must deploy from Git, because the deploy hook's `ref` parameter only works for Git-backed services. Render turns off auto-deploy for a service when a hook request includes `ref`.
+- Restrict the `Production` GitHub environment to the `main` branch, alongside the check in the workflow.
+- Vercel builds the frontend with the Node.js version in `engines.node` of [frontend/package.json](frontend/package.json) (24.x), which takes precedence over the project setting.
 
 Cached API responses are stored in PostgreSQL with endpoint-specific TTL policies. Scheduled refresh jobs keep tournament data synchronized while minimizing external API usage.
 
