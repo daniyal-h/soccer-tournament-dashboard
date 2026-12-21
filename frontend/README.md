@@ -233,6 +233,13 @@ Formatting rules are defined in:
 .prettierrc
 ```
 
+The repository's [.gitattributes](../.gitattributes) checks text files out with LF line endings on every platform, which Prettier expects. A Windows checkout made before `.gitattributes` was added keeps its CRLF files, and `format:check` reports them, until they are checked out again. With no uncommitted changes (check `git status` first), run this from the repository root in Git Bash. It deletes the tracked files and checks them out again:
+
+```bash
+git ls-files -z | xargs -0 rm -f
+git checkout -- .
+```
+
 ---
 
 ## Development Guidelines
