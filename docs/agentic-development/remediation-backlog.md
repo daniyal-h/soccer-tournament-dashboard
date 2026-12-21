@@ -1,0 +1,363 @@
+# Remediation Backlog
+
+Work deferred during agentic development onboarding (#183), prepared on 2026-12-21. Nothing here has been implemented, and no GitHub issues have been filed. Once an item has an issue, track it there and add the issue number to the index.
+
+**Sources:**
+
+- [Onboarding audit](onboarding-audit.md): `D-*` items, and `FR-*` items from the fresh-session review. `FR-*` evidence is in the audit and is not repeated here.
+- [Testing baseline](testing-baseline.md): `F-*` items. F-1 is the same issue as D-15.
+- `BL-*`: found while preparing this backlog.
+
+`D-*` evidence was checked again at commit `3cc8cfa`. Corrections to the original drafts are noted in the item.
+
+## Status Labels
+
+| Status          | Meaning                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| **Confirmed**   | The behaviour is wrong or contradicts a documented rule. Ready to scope                     |
+| **Investigate** | The code is as described, but the failure or its impact is unproven. Reproduce it first     |
+| **Improvement** | Verified technical debt or a design choice. Not a defect; doing nothing is a valid decision |
+
+## Constraints for Every Item
+
+The approval, testing and documentation rules in [CLAUDE.md](../../CLAUDE.md) apply. In particular:
+
+- Do not rename or add environment variables, and keep Render, Vercel, Neon and CI/CD compatible.
+- Keep CI job names unchanged, because all of them are required checks on `main`.
+- CI, Dockerfile, Compose, staging and production changes or checks need explicit approval.
+
+## Index
+
+| Priority | ID         | Item                                                      | Status      | Theme | Issue |
+| -------- | ---------- | --------------------------------------------------------- | ----------- | ----- | ----- |
+| High     | FR-1, FR-3 | Final rankings and the refresh window                     | Investigate | 1     | —     |
+| High     | D-1        | CI type check covers no files                             | Confirmed   | 2     | —     |
+| High     | D-2        | Rate-limit client IP and admin token comparison           | Investigate | 3     | —     |
+| Medium   | D-4        | Team caches not invalidated on refresh                    | Confirmed   | 1     | —     |
+| Medium   | D-5        | Refresh rollback, overlap and stuck jobs                  | Investigate | 1     | —     |
+| Medium   | FR-4       | Schedule page does not poll during live matches           | Confirmed   | 1     | —     |
+| Medium   | BL-1       | README `SENTRY_DSN` sample stops the backend starting     | Confirmed   | 4     | —     |
+| Medium   | D-6        | Compose does not apply migrations                         | Improvement | 4     | —     |
+| Medium   | D-8        | Integration tests never exercise migrations               | Improvement | 4     | —     |
+| Low      | FR-2       | Squad refresh leaves player details stale in other caches | Investigate | 1     | —     |
+| Low      | D-15       | Local `format:check` fails on CRLF files                  | Confirmed   | 2     | —     |
+| Low      | F-2        | ESLint scans the local coverage report                    | Confirmed   | 2     | —     |
+| Low      | D-10       | Toolchain and version alignment                           | Improvement | 2     | —     |
+| Low      | D-13       | Seeding duplicates and Windows-only seeding               | Improvement | 4     | —     |
+| Low      | D-16       | `player_leaderboards.updated_at` has no trigger           | Improvement | 4     | —     |
+| Low      | D-3        | Frontend uses the wrong rate-limit error code             | Confirmed   | 5     | —     |
+| Low      | D-7        | Error bodies outside the standard envelope                | Improvement | 5     | —     |
+| Low      | D-14       | Frontend types not checked against backend schemas        | Improvement | 5     | —     |
+| Low      | FR-5       | Test plan describes cache behaviour that does not exist   | Confirmed   | 6     | —     |
+| Low      | D-9        | Old project name and placeholder web manifest             | Confirmed   | 6     | —     |
+| Low      | D-11       | Frontend cleanup                                          | Improvement | 6     | —     |
+| Low      | D-12       | Backend cleanup                                           | Improvement | 6     | —     |
+| Low      | F-3        | Main JavaScript chunk is about 1.0 MB                     | Improvement | 6     | —     |
+
+## Theme 1: Cache and Refresh Reliability
+
+Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invalidation code, so consider them together.
+
+### FR-1 and FR-3: Final rankings and the refresh window (High, Investigate)
+
+**Evidence:** audit [FR-1](onboarding-audit.md#fr-1-final-team-rankings-may-never-be-assigned-after-a-tournament-ends) and [FR-3](onboarding-audit.md#fr-3-margin_days-documentation-does-not-match-the-refresh-window). FR-1 is a suspected defect. FR-3, the `margin_days` documentation mismatch, is confirmed.
+
+**Scope:**
+
+1. Establish the cron-job.org run time, the server time zone, and whether past ranks came from the refresh or from seed files.
+2. Reproduce with a test: a final finishes on `end_date`, and the rankings job first runs the next day.
+3. If confirmed, decide how long after `end_date` each resource should stay refreshable. Include leaderboards, which share the cutoff.
+4. Align the `margin_days` documentation with the chosen behaviour.
+
+**Acceptance criteria:**
+
+- [ ] The investigation outcome is recorded, including if no defect is found.
+- [ ] If confirmed, a final finishing on `end_date` gets its ranks from the next daily run, covered by an integration test with a controlled date.
+- [ ] Tournaments well past their end date are still skipped, so API quota use stays bounded.
+- [ ] `docs/api/v1.md` describes the real window before and after the tournament.
+
+### D-4: Team caches not invalidated on refresh (Medium, Confirmed)
+
+**Evidence:** `services/standings.py:130` clears only `standings:`, and `services/matches.py:108-109` clears only `matches:` and `bracket:`. Nothing clears `team_profile:` (built from standings) or `team_matches:` (built from matches), which contradicts the cache rule in CLAUDE.md. Staleness lasts until the TTL, 15 minutes during an active tournament.
+
+**Scope:** clear both prefixes for the affected tournament after a successful write, using the existing `invalidate_cache_prefix`.
+
+**Acceptance criteria:**
+
+- [ ] After a standings refresh, the next team profile read returns the new standings. The same holds for team matches after a matches refresh.
+- [ ] Other tournaments' entries are untouched, and a failed write clears nothing.
+- [ ] Integration tests cover each case.
+
+### D-5: Refresh rollback, overlap and stuck jobs (Medium, Investigate)
+
+**Evidence:**
+
+- `backend/app/` contains no `rollback` call, although the `refresh_*` services catch per-tournament exceptions and continue.
+- Nothing prevents two runs of the same job overlapping, and match events run every minute.
+- Nothing cleans up a job left `running` after a crash. `services/freshness/match_events.py` reports events as delayed while the latest job has no `finished_at`.
+- Confirmed smaller mismatches: `refresh_match_events.py:119` reports a match count as `tournaments_checked`, and `RefreshFailure.season` is typed `str` but its caller accepts `None` (`utils/refresh_summary.py:8,36`).
+
+**Scope:** first force a database error for one tournament in an integration test, to see whether later tournaments and the job record fail too. Then choose the smallest fix: roll back per tournament, expire stale running jobs, and add a per-job lock only if overlap is shown to cause harm.
+
+**Acceptance criteria:**
+
+- [ ] A test shows that one tournament's database error leaves later tournaments refreshed and the job finalized.
+- [ ] A crashed run does not leave a permanent `running` job as the latest state.
+- [ ] A decision on overlapping runs is recorded, with a test if a guard is added.
+- [ ] The two smaller mismatches are fixed or explicitly accepted. Changing the summary field updates `docs/api/v1.md`.
+
+### FR-4: Schedule page does not poll during live matches (Medium, Confirmed)
+
+**Evidence:** audit [FR-4](onboarding-audit.md#fr-4-schedule-page-does-not-poll-during-live-matches). The mismatch is confirmed; whether the code or the documentation should change is a maintainer decision.
+
+**Scope:** decide the intended behaviour. If polling is wanted, follow the conditional `refetchInterval` pattern in `useMatchEvents.ts`.
+
+**Acceptance criteria:**
+
+- [ ] If implemented, the page polls only while a live match exists and stops afterwards, covered by Vitest tests.
+- [ ] The README and user story match the behaviour either way.
+
+### FR-2: Player details stale in other caches (Low, Investigate)
+
+**Evidence:** audit [FR-2](onboarding-audit.md#fr-2-squad-refresh-updates-players-without-clearing-other-caches-that-contain-them).
+
+**Scope:** check how often player details change, then either clear the dependent caches or accept the TTL.
+
+**Acceptance criteria:**
+
+- [ ] The decision is recorded. If caches are cleared, integration tests cover leaderboards and match events. If the TTL is accepted, the exception is documented.
+
+## Theme 2: CI and Tooling
+
+### D-1: CI type check covers no files (High, Confirmed)
+
+**Evidence:** `ci.yml:63` runs `npx tsc --noEmit`, but `frontend/tsconfig.json` has `"files": []`, so it checks 0 files. `tsconfig.app.json` covers 244 files in `src/`. Type errors are caught only by `tsc -b` in the Docker build job. The baseline found no errors in either project, so the fix should pass immediately.
+
+**Scope:** replace the command with `npx tsc -p tsconfig.app.json --noEmit && npx tsc -p tsconfig.node.json --noEmit`. Keep the job name "Type check frontend".
+
+**Acceptance criteria:**
+
+- [ ] The job passes on current code, and fails when a deliberate type error is added temporarily.
+- [ ] The required check on `main` still matches.
+- [ ] The CLAUDE.md note about the ineffective command is still accurate.
+
+### D-15: Local `format:check` fails on CRLF files (Low, Confirmed)
+
+**Evidence:** baseline [F-1](testing-baseline.md#existing-failures-and-warnings). Only local line endings differ; CI is unaffected.
+
+**Scope:** add a `.gitattributes` that keeps text files as LF, or set Prettier's `endOfLine`. Avoid a repository-wide content change.
+
+**Acceptance criteria:**
+
+- [ ] `npm run format:check` passes on a fresh Windows checkout with `core.autocrlf=true`, and still passes in CI.
+- [ ] The diff contains no unrelated renormalized files, and PowerShell scripts still run.
+
+### F-2: ESLint scans the local coverage report (Low, Confirmed)
+
+**Evidence:** baseline [F-2](testing-baseline.md#existing-failures-and-warnings). `frontend/eslint.config.js` ignores only `dist`.
+
+**Scope:** add `coverage` to `globalIgnores`.
+
+**Acceptance criteria:**
+
+- [ ] `npm run lint` reports no warnings after a local coverage run, and still lints `src/`.
+
+### D-10: Toolchain and version alignment (Low, Improvement)
+
+**Evidence:**
+
+- `backend/requirements.txt` is UTF-16 with a byte-order mark.
+- Python is 3.12 in CI and 3.13 in `backend/Dockerfile`.
+- `setup-node` is `@v5` in one CI job and `@v6` in the others. CI and `frontend/Dockerfile` use Node 20, while the baseline ran on Node 24, and no file pins a version.
+- The SonarCloud action uses the floating ref `@master`.
+- `frontend/Dockerfile` uses `npm install`, not `npm ci`.
+- TypeScript `strict` is not enabled.
+
+**Scope:** split into small changes. Treat `strict` as its own task, starting with a count of the errors it raises. Python and Dockerfile changes affect the Render image, so check them on staging with approval.
+
+**Acceptance criteria:**
+
+- [ ] `requirements.txt` is UTF-8 and installs the same versions.
+- [ ] CI and Docker use the same Python version, and the Node version is pinned in one documented place.
+- [ ] The Sonar action uses a fixed version, and all required checks pass under their current names.
+- [ ] The frontend image installs from the lockfile.
+
+## Theme 3: Security
+
+### D-2: Rate-limit client IP and admin token comparison (High, Investigate)
+
+**Evidence:** `middleware/rate_limit.py` keys every limit, including the 3/minute admin limit, on the first `X-Forwarded-For` value, which a client can set. `core/auth.py` compares the admin token with `!=`, which is not constant-time. Both facts are confirmed. Whether the limit can be bypassed depends on how Render's proxy sets the header.
+
+**Scope:** with approval, send a forged header to staging and see which key is limited. Then use the address added by the trusted proxy, and compare tokens with `secrets.compare_digest`. The token change does not depend on the investigation.
+
+**Acceptance criteria:**
+
+- [ ] Render's header behaviour is recorded.
+- [ ] A forged `X-Forwarded-For` does not give a client a new rate-limit bucket, and separate clients still get separate buckets behind the proxy.
+- [ ] Token comparison is constant-time, and valid, invalid and non-ASCII tokens are covered by unit tests.
+
+## Theme 4: Environment, Database and Migrations
+
+### BL-1: README `SENTRY_DSN` sample stops the backend starting (Medium, Confirmed)
+
+**Evidence:** `README.md:151` reads `SENTRY_DSN=          # optional, leave empty to disable`. python-dotenv, which loads the settings file, returns `# optional, leave empty to disable` as the value. `backend/app/main.py:14` then treats Sentry as configured, and the Sentry SDK rejects the value with `BadDsn`. Parsing and rejection were each confirmed in isolation; the backend was not started with this file. The sample in `backend/README.md` is correct.
+
+**Scope:** move the comment to its own line in `README.md`. The backend `.env.example` is already updated (see [Environment Templates](#environment-templates)).
+
+**Acceptance criteria:**
+
+- [ ] No environment sample has a comment on the same line as a value.
+- [ ] The backend starts with the README sample copied as written.
+
+### D-6: Compose does not apply migrations (Medium, Improvement)
+
+**Evidence:** `docker-compose.yaml:30` overrides the Dockerfile command that runs `alembic upgrade head`. The README documents a manual step instead.
+
+**Scope:** run the migration in the Compose command, or keep the manual step deliberately. Render uses the Dockerfile and is unaffected, but the required CI smoke test would start running migrations.
+
+**Acceptance criteria:**
+
+- [ ] If changed, `docker compose up --build` on an empty volume gives a migrated schema, an already migrated volume still starts, and the CI smoke test passes.
+- [ ] The setup steps in the README and CLAUDE.md match.
+
+### D-8: Integration tests never exercise migrations (Medium, Improvement)
+
+**Evidence:** `backend/tests/integration/conftest.py:21` builds the schema with `Base.metadata.create_all`, so migrations and `updated_at` triggers are untested. Tests use PostgreSQL 16 and Compose uses 18. The Neon version is unknown.
+
+**Scope:** add a test that runs `alembic upgrade head` on an empty container and compares the result with the models. Align the PostgreSQL version once Neon's is known.
+
+**Acceptance criteria:**
+
+- [ ] CI fails when a migration is broken or the models and migrations differ.
+- [ ] Test, Compose and Neon major versions match, or the difference is documented.
+
+### D-13: Seeding duplicates and Windows-only seeding (Low, Improvement)
+
+**Evidence:** `seed-all.ps1` lists the 2026 `01-teams.sql` (lines 29 and 35) and `02-tournament-teams.sql` (lines 38 and 44) twice. Both files use `ON CONFLICT`, so this appears harmless. Seeding needs PowerShell and must run from the repository root.
+
+**Scope:** remove the duplicates. Add a cross-platform entry point only if someone needs it.
+
+**Acceptance criteria:**
+
+- [ ] Each file is listed once, and seeding an empty local database gives the same row counts as before.
+
+### D-16: `player_leaderboards.updated_at` has no trigger (Low, Improvement)
+
+**Evidence:** the table has the column, but migration `17a038169c0d` adds no `set_updated_at` trigger, unlike the tables in `9041d854c954`. A refresh replaces the rows, so there is no visible effect today.
+
+**Scope:** add the trigger in a new migration, or accept the difference, which `docs/database/schema.md` already documents.
+
+**Acceptance criteria:**
+
+- [ ] The decision is recorded. If a migration is added, it is verified on a disposable database and `schema.md` is updated.
+
+## Theme 5: API Contract
+
+### D-3: Frontend uses the wrong rate-limit error code (Low, Confirmed)
+
+**Evidence:** `frontend/src/api/client.ts:30` lists `TOO_MANY_REQUESTS` as a safe error code, but the backend sends `RATE_LIMITED` (`schemas/errors.py:42,67`). `apiErrorHelper.ts:32` already handles `RATE_LIMITED`, so the visible effect is small.
+
+**Scope:** correct the code in `client.ts`.
+
+**Acceptance criteria:**
+
+- [ ] A Vitest test covers a 429 response using the backend's real error body.
+
+### D-7: Error bodies outside the standard envelope (Low, Improvement)
+
+**Evidence:** a missing `Authorization` header gives FastAPI's 422, because `core/auth.py` uses `Header(...)`. `get_db` raises a plain `HTTPException(503)`, and validation errors use `{"detail": [...]}`. `docs/api/v1.md` documents all of this.
+
+**Scope:** decide whether to standardize. First check whether cron-job.org or Better Stack alerts depend on these responses.
+
+**Acceptance criteria:**
+
+- [ ] If changed, each case returns the standard envelope and is tested, and `docs/api/v1.md` and the frontend error handling are updated.
+
+### D-14: Frontend types not checked against backend schemas (Low, Improvement)
+
+**Evidence:** `frontend/src/types/` and the guards in `frontend/src/api/` are written by hand to match `backend/app/schemas/`. Nothing checks that they agree.
+
+**Scope:** compare generating types from the OpenAPI schema with adding a contract test, and choose the smaller option.
+
+**Acceptance criteria:**
+
+- [ ] Renaming or removing a backend response field causes an automated check to fail.
+
+## Theme 6: Documentation and Cleanup
+
+### FR-5: Test plan describes cache behaviour that does not exist (Low, Confirmed)
+
+**Evidence:** audit [FR-5](onboarding-audit.md#fr-5-test-plan-describes-cache-behaviour-that-does-not-exist).
+
+**Scope:** correct the stale-fallback, refresh-cooldown and cache-log entries in `docs/test-plan.md`.
+
+**Acceptance criteria:**
+
+- [ ] The test plan lists only behaviour that exists, or clearly marks planned items.
+
+### D-9: Old project name and placeholder web manifest (Low, Confirmed)
+
+**Evidence:** line 1 of `ci.yml` and `cd.yml` uses the old name. `frontend/public/site.webmanifest` still says "MyWebSite" and "MySite", and references two icon files that do not exist.
+
+**Scope:** rename only the top-level workflow `name:` values. Correct the manifest names, and add the icons or remove the references.
+
+**Acceptance criteria:**
+
+- [ ] Job names are unchanged and all required checks still report.
+- [ ] The manifest uses MatchTrack, and every referenced icon exists.
+
+### D-11: Frontend cleanup (Low, Improvement)
+
+**Evidence:**
+
+- Leftover template files: `src/App.css`, still imported by `App.tsx`, and the unreferenced `hero.png`, `react.svg` and `vite.svg` in `src/assets/`.
+- `TournamentTeamOptions` is defined in both `types/team.ts:16` and `types/tournamentTeam.ts:11`.
+- `pages/Schedule.tsx:20` can render "for the the selected tournament".
+- `TeamMatchStageAccordion.tsx:26` always passes the Teams route, so the "Back to" label can be wrong. The bracket's match cards pass no origin. Navigation itself works.
+- The Standings page has no empty state.
+- `playerLeadboardHelper.test.ts` is misspelled, and the `useTournament` error names `useTournamentContext`.
+
+**Correction:** the original draft listed `ui/input-group`, `ui/input` and `ui/textarea` as unused. They are used through `ui/combobox`, so do not remove them.
+
+**Scope:** fix the visible text, labels and empty state separately from file cleanup.
+
+**Acceptance criteria:**
+
+- [ ] Visible fixes have Vitest tests.
+- [ ] Each removal is checked for references, and the build, type checks and tests pass.
+
+### D-12: Backend cleanup (Low, Improvement)
+
+**Evidence:**
+
+- `BadRequestError`, `ConflictError` and `RateLimitedError` are never raised.
+- `core/database.py:18` declares a `Base` that duplicates `models/base.py`.
+- `httpx` is a runtime requirement that neither app nor test code imports directly. FastAPI's `TestClient` depends on it.
+- `structlog` is never configured, and the health check's `degraded` status is never returned.
+- `services/tournament_teams.py:74` uses `if cached:`, where other services use `is not None`.
+- `database/utils/football_api_client.py` duplicates the backend's API client.
+
+**Scope:** handle each item separately. Moving `httpx` changes the Render image, so confirm it is not needed at runtime first.
+
+**Acceptance criteria:**
+
+- [ ] Each item is removed, corrected or explicitly kept, with unit and integration tests passing.
+
+### F-3: Main JavaScript chunk is about 1.0 MB (Low, Improvement)
+
+**Evidence:** baseline [F-3](testing-baseline.md#existing-failures-and-warnings). The size is before compression, and no user impact has been measured.
+
+**Scope:** measure load performance first. If it matters, split by route.
+
+**Acceptance criteria:**
+
+- [ ] The decision is based on a measurement. If split, the main chunk is smaller and every route still loads.
+
+## Environment Templates
+
+The maintainer updated the backend and frontend `.env.example` files on 2026-12-21. `database/.env.example` was already correct. The backend template allows both local frontend origins (ports 5173 and 3000), so it needs no CORS change for Docker.
+
+When changing a template later:
+
+- Keep comments on their own lines (see BL-1). `seed-all.ps1` also treats a comment after a value as part of the value.
+- Include only backend keys defined in `backend/app/core/config.py`. Its settings use `extra="forbid"`, so an unknown key in the backend's settings file is rejected at startup.
