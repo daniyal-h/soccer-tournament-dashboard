@@ -20,7 +20,7 @@ if settings.SENTRY_DSN:
         send_default_pii=False,
     )
 
-app = FastAPI(title="Soccer Tournament Dashboard API")
+app = FastAPI(title="MatchTrack API")
 
 app.add_exception_handler(AppError, app_error_handler)
 
@@ -45,4 +45,4 @@ if settings.ENVIRONMENT != "production":
 
 @app.get("/")
 def root() -> dict[str, str]:
-    return {"message": "Soccer Tournament Dashboard API"}
+    return {"message": "MatchTrack API"}
