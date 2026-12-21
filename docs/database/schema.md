@@ -1,11 +1,15 @@
-# Soccer Tournament Dashboard · Database Schema · v1
+# MatchTrack · Database Schema · v1
 
 ## Overview
 
-This document defines the v1 PostgreSQL schema for the Soccer Tournament Dashboard.  
+This document defines the v1 PostgreSQL schema for MatchTrack.  
 It covers the eleven current tables in the schema, including two junction tables: `tournament_teams` and `team_players`.
 
-All timestamps are stored in UTC.
+The source of truth is the SQLAlchemy models in `backend/app/models/` and the Alembic migrations in `backend/alembic/versions/` (head revision `960fc64c848a` as of 2026-12-20). Enum values are defined in `backend/app/models/enums.py`.
+
+All timestamps are stored in UTC (`timestamp with time zone`).
+
+Tables using the shared `TimestampMixin` (`tournaments`, `teams`, `players`, `matches`, `standings`, `match_events`, `player_leaderboards`) also have `created_at` and `updated_at` columns, which default to the insert time. `updated_at` is maintained by a database trigger (`set_updated_at()`) on `tournaments`, `teams`, `players`, `matches`, `standings` and `match_events`; `player_leaderboards` has no such trigger, as its rows are replaced rather than updated on refresh. These two columns are omitted from the tables below.
 
 ---
 
@@ -13,15 +17,15 @@ All timestamps are stored in UTC.
 
 ### tournaments
 
-| Column          | Type         | Description                                |
-| --------------- | ------------ | ------------------------------------------ |
-| id              | Integer (PK) | Auto-incrementing primary key              |
-| external_api_id | Integer      | API-Football ID                            |
-| name            | String       | Tournament name (e.g. FIFA World Cup 2026) |
-| season          | String       | Season identifier (e.g. 2026)              |
-| logo_url        | String       | Logo image URL                             |
-| start_date      | Date         | Start date                                 |
-| end_date        | Date         | End date                                   |
+| Column          | Type         | Description                                   |
+| --------------- | ------------ | --------------------------------------------- |
+| id              | Integer (PK) | Auto-incrementing primary key                 |
+| external_api_id | Integer      | API-Football ID (unique together with season) |
+| name            | String       | Tournament name (e.g. FIFA World Cup 2026)    |
+| season          | String       | Season identifier (e.g. 2026)                 |
+| logo_url        | String       | Logo image URL                                |
+| start_date      | Date         | Start date                                    |
+| end_date        | Date         | End date                                      |
 
 ---
 
@@ -30,7 +34,7 @@ All timestamps are stored in UTC.
 | Column          | Type         | Description                   |
 | --------------- | ------------ | ----------------------------- |
 | id              | Integer (PK) | Auto-incrementing primary key |
-| external_api_id | Integer      | API-Football ID               |
+| external_api_id | Integer      | API-Football ID (unique)      |
 | name            | String       | Full team name                |
 | short_name      | String       | Abbreviation (e.g. ENG, BRA)  |
 | type            | Enum         | national \| club              |
@@ -44,7 +48,7 @@ All timestamps are stored in UTC.
 | Column          | Type         | Description                              |
 | --------------- | ------------ | ---------------------------------------- |
 | id              | Integer (PK) | Auto-incrementing primary key            |
-| external_api_id | Integer      | API-Football ID                          |
+| external_api_id | Integer      | API-Football ID (unique)                 |
 | display_name    | String       | Preferred display name from API-Football |
 | first_name      | String       | First name, nullable when unavailable    |
 | last_name       | String       | Last name, nullable when unavailable     |
@@ -59,22 +63,24 @@ All timestamps are stored in UTC.
 
 ### matches
 
-| Column           | Type         | Description                                             |
-| ---------------- | ------------ | ------------------------------------------------------- |
-| id               | Integer (PK) | Auto-incrementing primary key                           |
-| external_api_id  | Integer      | API-Football ID                                         |
-| tournament_id    | Integer (FK) | → tournaments.id                                        |
-| team_a_id        | Integer (FK) | → teams.id                                              |
-| team_b_id        | Integer (FK) | → teams.id                                              |
-| kickoff_time     | DateTime     | UTC kickoff                                             |
-| stage            | Enum         | group \| knockout \| other                              |
-| group            | String       | Group label                                             |
-| status           | Enum         | scheduled \| live \| finished \| postponed \| cancelled |
-| venue            | String       | Stadium + city                                          |
-| team_a_score     | Integer      | Goals                                                   |
-| team_b_score     | Integer      | Goals                                                   |
-| team_a_penalties | Integer      | Team A penalty shootout score, nullable                 |
-| team_b_penalties | Integer      | Team B penalty shootout score, nullable                 |
+| Column           | Type         | Description                                                                                         |
+| ---------------- | ------------ | --------------------------------------------------------------------------------------------------- |
+| id               | Integer (PK) | Auto-incrementing primary key                                                                       |
+| external_api_id  | Integer      | API-Football ID (unique)                                                                            |
+| tournament_id    | Integer (FK) | → tournaments.id                                                                                    |
+| team_a_id        | Integer (FK) | → teams.id                                                                                          |
+| team_b_id        | Integer (FK) | → teams.id                                                                                          |
+| kickoff_time     | DateTime     | UTC kickoff                                                                                         |
+| stage            | Enum         | group \| round_of_32 \| round_of_16 \| quarter_final \| semi_final \| third_place \| final \| other |
+| group            | String       | Group label (nullable, group-stage matches only)                                                    |
+| status           | Enum         | scheduled \| live \| finished \| postponed \| cancelled                                             |
+| venue            | String       | Stadium name (nullable)                                                                             |
+| city             | String       | Host city (nullable)                                                                                |
+| elapsed          | Integer      | Elapsed match minutes reported for live matches (nullable)                                          |
+| team_a_score     | Integer      | Goals (nullable until played)                                                                       |
+| team_b_score     | Integer      | Goals (nullable until played)                                                                       |
+| team_a_penalties | Integer      | Team A penalty shootout score, nullable                                                             |
+| team_b_penalties | Integer      | Team B penalty shootout score, nullable                                                             |
 
 **Notes:**
 
@@ -99,19 +105,28 @@ All timestamps are stored in UTC.
 | goals_for     | Integer      | Goals scored                  |
 | goals_against | Integer      | Goals conceded                |
 
+**Note:** `(tournament_id, team_id)` is unique.
+
 ---
 
 ### match_events
 
-| Column              | Type         | Description                                                                                           |
-| ------------------- | ------------ | ----------------------------------------------------------------------------------------------------- |
-| id                  | Integer (PK) | Auto-incrementing primary key                                                                         |
-| match_id            | Integer (FK) | → matches.id                                                                                          |
-| player_id           | Integer (FK) | Primary player                                                                                        |
-| secondary_player_id | Integer (FK) | Secondary player (nullable)                                                                           |
-| team_id             | Integer (FK) | → teams.id                                                                                            |
-| event_type          | Enum         | goal \| own_goal \| penalty_goal \| penalty_miss \| assist \| yellow_card \| red_card \| substitution |
-| minute              | Integer      | Match minute                                                                                          |
+| Column                       | Type         | Description                                                                                                 |
+| ---------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------- |
+| id                           | Integer (PK) | Auto-incrementing primary key                                                                               |
+| match_id                     | Integer (FK) | → matches.id                                                                                                |
+| team_id                      | Integer (FK) | → teams.id                                                                                                  |
+| player_id                    | Integer (FK) | → players.id, primary player (nullable when the player is not stored locally)                               |
+| secondary_player_id          | Integer (FK) | → players.id, secondary player from API-Football's `assist` field (nullable)                                |
+| player_external_id           | Integer      | API-Football ID of the primary player (nullable)                                                            |
+| secondary_player_external_id | Integer      | API-Football ID of the secondary player (nullable)                                                          |
+| player_name                  | String       | Primary player name as reported by API-Football (nullable)                                                  |
+| secondary_player_name        | String       | Secondary player name as reported by API-Football (nullable)                                                |
+| event_type                   | Enum         | goal \| own_goal \| penalty_goal \| penalty_miss \| yellow_card \| red_card \| substitution \| var \| other |
+| minute                       | Integer      | Match minute                                                                                                |
+| extra_minute                 | Integer      | Added-time minute (nullable)                                                                                |
+| detail                       | String       | Event detail from API-Football (nullable)                                                                   |
+| comments                     | String       | Event comments from API-Football (nullable)                                                                 |
 
 ---
 
@@ -121,7 +136,7 @@ All timestamps are stored in UTC.
 
 Stores tournament-specific player leaderboard rows for the Statistics page. The table is intentionally leaderboard-focused rather than a full per-player statistics table. Supported categories are `goals`, `assists`, and `yellow_cards`.
 
-Each row represents one player's ranking in one category for one tournament. The `(tournament_id, category, player_id)` combination is unique so refreshes can upsert leaderboard rows idempotently.
+Each row represents one player's ranking in one category for one tournament. The `(tournament_id, category, player_id)` combination is unique. A refresh replaces a tournament's leaderboard rows (delete, then insert) rather than updating them in place.
 
 | Column         | Type         | Description                                      |
 | -------------- | ------------ | ------------------------------------------------ |
@@ -130,7 +145,7 @@ Each row represents one player's ranking in one category for one tournament. The
 | team_id        | Integer (FK) | → teams.id                                       |
 | player_id      | Integer (FK) | → players.id                                     |
 | category       | Enum         | goals \| assists \| yellow_cards                 |
-| rank           | Integer      | Rank within the selected leaderboard category    |
+| rank           | Integer      | Rank within the category (top 20)                |
 | value          | Integer      | Category value, such as goals, assists, or cards |
 | appearances    | Integer      | Matches played (nullable)                        |
 | minutes_played | Integer      | Minutes played (nullable)                        |
@@ -144,13 +159,15 @@ Each row represents one player's ranking in one category for one tournament. The
 
 Resolves the M:N relationship between tournaments and teams. A team's group assignment is stored here because it is a property of the registration, not of the team itself.
 
-| Column        | Type             | Description                                                                 |
-| ------------- | ---------------- | --------------------------------------------------------------------------- |
-| tournament_id | Integer (FK, PK) | → tournaments.id                                                            |
-| team_id       | Integer (FK, PK) | → teams.id                                                                  |
-| group         | String           | Group assignment                                                            |
-| final_rank    | Integer          | Final tournament placement, nullable until known                            |
-| stage_reached | Enum/String      | Furthest stage reached: group, R32, R16, QF, SF, third_place, final, winner |
+| Column        | Type             | Description                                                          |
+| ------------- | ---------------- | -------------------------------------------------------------------- |
+| tournament_id | Integer (FK, PK) | → tournaments.id                                                     |
+| team_id       | Integer (FK, PK) | → teams.id                                                           |
+| group         | String           | Group assignment (nullable)                                          |
+| final_rank    | Integer          | Final tournament placement, nullable until the final has been played |
+| stage_reached | Enum (nullable)  | Furthest knockout stage reached, using the match `stage` enum values |
+
+**Note:** `stage_reached` and `final_rank` are set by the team rankings refresh. During the knockout stage only `stage_reached` is set; `final_rank` stays null until the final is finished, when the winner and runner-up are ranked 1 and 2 (both with `stage_reached = final`).
 
 ---
 
@@ -188,15 +205,15 @@ The three-column composite PK is intentional: the same player can be registered 
 
 ### refresh_jobs
 
-| Column      | Type         | Description                   |
-| ----------- | ------------ | ----------------------------- |
-| id          | Integer (PK) | Auto-incrementing primary key |
-| job_name    | String       | Job identifier                |
-| status      | Enum         | running \| success \| failed  |
-| started_at  | DateTime     | Start time                    |
-| finished_at | DateTime     | End time                      |
+| Column      | Type         | Description                                                                                                                                 |
+| ----------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| id          | Integer (PK) | Auto-incrementing primary key                                                                                                               |
+| job_name    | Enum         | standings_refresh \| matches_refresh \| match_events_refresh \| team_rankings_refresh \| team_squads_refresh \| player_leaderboards_refresh |
+| status      | Enum         | running \| success \| failed                                                                                                                |
+| started_at  | DateTime     | Start time                                                                                                                                  |
+| finished_at | DateTime     | End time (nullable while running)                                                                                                           |
 
-**Note:** `refresh_jobs` logs background refresh execution status.
+**Note:** `refresh_jobs` records the execution status of each admin refresh run.
 
 ---
 

@@ -28,6 +28,10 @@ This project uses a consistent commit message format to keep history readable an
 
 `ci`: CI/CD configuration or scripts
 
+`ui`: user interface or user experience improvements to existing features, without new functionality
+
+`subtask`: implements a single subtask of a feature (matches the `subtask` branch keyword)
+
 ---
 
 ## Examples
@@ -49,3 +53,15 @@ Squash-and-merge is used when merging any pull request into `main`. All commits 
 Regular merge commits are used for any merges between non-main branches if applicable.
 
 Reference for keywords: https://gist.github.com/qoomon/5dfcdf8eec66a051ecd85625518cfd13
+
+---
+
+## Known Deviations in History
+
+This section records commit subjects on `main` that do not follow the format above, as of 2026-12-20. They are **deviations to avoid** in new commits, not part of the convention. (`ui` and `subtask`, which also appeared in history, were adopted as keywords on 2026-12-20.)
+
+| Observation       | Count | Examples                                                                                                     |
+| ----------------- | ----- | ------------------------------------------------------------------------------------------------------------ |
+| Combined keywords | 5     | `docs-fix` (76aac9c), `docs-ui` (91498d2), `ui-docs` (e284f60), `fix-ui` (c97d09a), `refactor-fix` (dd75f2b) |
+| Malformed keyword | 3     | `feat_` (bcdb3e0), `chore` without a colon (cb99b9c), capitalized `Fix:` (b81f023)                           |
+| No keyword        | 2     | f4c0a89, and the initial commit a203641                                                                      |

@@ -1,8 +1,8 @@
-# Soccer Tournament Dashboard - Test Plan
+# MatchTrack - Test Plan
 
 ## 1. Overview
 
-This document defines the testing strategy for the Soccer Tournament Dashboard across the frontend, backend, database, infrastructure, and deployment environments.
+This document defines the testing strategy for MatchTrack across the frontend, backend, database, infrastructure, and deployment environments.
 
 Testing covers both functional and non-functional behaviour, including:
 
@@ -206,7 +206,8 @@ Mutation testing is performed after implementing stable feature logic rather tha
 
 ## Final Results
 
-Killed **~98%** of 2335 backend mutants and 2641 frontend mutants.
+- Backend (mutmut, June 24, 2026): **98.42%** mutation score, 2,298 of 2,335 mutants killed ([report](../backend/reports/mutation-testing.md))
+- Frontend (Stryker, June 28, 2026): **98.5%** mutation score, 2,476 of 2,514 non-ignored mutants killed; 2,641 mutants generated ([report](../frontend/reports/mutation-testing.md))
 
 ---
 
@@ -223,7 +224,6 @@ Load tests are organized by feature area:
 ```txt
 load-tests/
   standings/
-  matches/
   schedule/
   teams/
   statistics/
@@ -256,6 +256,8 @@ Validates backend behaviour under extreme sustained traffic and confirms that pr
 
 | Feature Area      | Normal Load | Spike Test | Stress Test                     | Main Finding                                                 |
 | ----------------- | ----------- | ---------- | ------------------------------- | ------------------------------------------------------------ |
+| Standings         | Passed      | Passed     | Passed                          | All checks passed at 200 virtual users; rate limiting held   |
+| Schedule          | Passed      | Passed     | Passed with overload bottleneck | DB connection pool limits under high concurrency             |
 | Team Profile      | Passed      | Passed     | Passed with overload bottleneck | DB connection pool limits under high concurrency             |
 | Player Statistics | Passed      | Passed     | Passed with overload bottleneck | DB connection pool limits under high concurrency             |
 | Bracket           | Passed      | Passed     | Passed with overload bottleneck | Cached endpoint stayed fast; pool capacity became bottleneck |

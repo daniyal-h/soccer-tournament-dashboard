@@ -1,6 +1,6 @@
 # Backend
 
-FastAPI backend for the Soccer Tournament Dashboard.
+FastAPI backend for MatchTrack.
 
 The backend exposes the versioned REST API used by the frontend, manages API-Football access, handles PostgreSQL caching, and keeps external API keys away from the browser, because leaking secrets to users would be a bold career choice.
 
@@ -14,10 +14,13 @@ The backend exposes the versioned REST API used by the frontend, manages API-Foo
 - SQLAlchemy
 - Alembic
 - PostgreSQL
-- HTTPX
+- Requests (API-Football client)
 - Pydantic Settings
+- slowapi (rate limiting)
+- structlog (request logging)
 - Sentry
 - pytest
+- testcontainers (integration tests)
 - mutmut
 - Ruff
 
@@ -29,13 +32,15 @@ Create and activate the virtual environment:
 
 ```bash
 python -m venv venv
-source venv/Scripts/activate
+source venv/Scripts/activate   # Git Bash on Windows
+# .\venv\Scripts\Activate.ps1  # PowerShell
+# source venv/bin/activate     # macOS / Linux / WSL
 ```
 
-Install dependencies:
+Install dependencies (runtime and development tools such as pytest, Ruff and mutmut):
 
 ```bash
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -r requirements-dev.txt
 ```
 
 Start the development server:
@@ -64,12 +69,14 @@ http://localhost:8000/api/v1/health
 
 Response:
 
-| Field       | Values                                |
-| ----------- | ------------------------------------- |
-| `status`    | `ok` \| `degraded` \| `error`         |
-| `version`   | app version from env                  |
-| `checks`    | `database` and `cache_entries` status |
-| `timestamp` | UTC ISO timestamp                     |
+| Field       | Values                                                    |
+| ----------- | --------------------------------------------------------- |
+| `status`    | `ok` when both checks pass, otherwise `error`             |
+| `version`   | value of the `VERSION` setting                            |
+| `checks`    | `database` and `cache` (the `cache_entries` table) status |
+| `timestamp` | UTC ISO timestamp                                         |
+
+If the database connection cannot be opened, the endpoint returns `503` instead.
 
 ---
 
@@ -101,6 +108,7 @@ ENVIRONMENT=development
 VERSION=0.1.0
 ADMIN_TOKEN=your_admin_token_here
 API_FOOTBALL_API_KEY=your_api_football_api_key
+ALLOWED_ORIGINS=["http://localhost:3000"]
 ```
 
 Note the hostname difference:
@@ -108,7 +116,9 @@ Note the hostname difference:
 - `localhost` → when running backend locally
 - `db` → when running inside Docker (service name)
 
-The backend container uses `.env.docker` via `docker-compose.yml`.
+The backend container uses `.env.docker` via `docker-compose.yaml`.
+
+`DATABASE_URL`, `ADMIN_TOKEN` and `API_FOOTBALL_API_KEY` are required. `ENVIRONMENT`, `SENTRY_DSN`, `ALLOWED_ORIGINS` and `VERSION` are optional; their defaults are defined in `app/core/config.py` (see the settings reference in the [root README](../README.md#backend-settings-reference)). `ALLOWED_ORIGINS` defaults to `["http://localhost:5173"]` (the Vite dev server), so the Docker Compose frontend on port 3000 needs it set as shown above.
 
 Never commit `.env`.
 
@@ -125,7 +135,7 @@ app/
       services/         business logic
       repositories/     database access logic
       api.py            v1 router registration
-  constants/            TTL values, job names
+  constants/            cache TTLs, external API settings, team ranking rules
   core/                 config, database setup, shared app wiring
   middleware/           Request middleware
   models/               SQLAlchemy database models
@@ -136,7 +146,7 @@ app/
 tests/
   unit/               isolated service/function tests
   integration/        API + database interaction tests
-  fixtures/           saved API-Football responses and test data
+  fixtures/           reserved for shared test data (currently empty)
 ```
 
 ---
@@ -149,23 +159,24 @@ All backend routes are served under:
 /api/v1
 ```
 
-Example routes:
+User-facing routes:
 
 ```txt
 GET /api/v1/health
 GET /api/v1/tournaments
-GET /api/v1/tournaments/{tournament_id}
-GET /api/v1/tournaments/{tournament_id}/standings
+GET /api/v1/tournaments/{tournament_id}/standings?group={group}
 GET /api/v1/tournaments/{tournament_id}/matches
+GET /api/v1/tournaments/{tournament_id}/teams
+GET /api/v1/tournaments/{tournament_id}/teams/{team_id}/profile
+GET /api/v1/tournaments/{tournament_id}/teams/{team_id}/matches
+GET /api/v1/tournaments/{tournament_id}/teams/{team_id}/squad
+GET /api/v1/tournaments/{tournament_id}/player-leaderboards?category={category}
 GET /api/v1/tournaments/{tournament_id}/bracket
 GET /api/v1/matches/{match_id}
 GET /api/v1/matches/{match_id}/events
-GET /api/v1/tournaments/{tournament_id}teams/{team_id}
-GET /api/v1/tournaments/{tournament_id}/teams/{team_id}/squad
-GET /api/v1/tournaments/{tournament_id}teams/{team_id}/matches
-GET /api/v1/tournaments/{tournament_id}/player-leaderboard?category={category}
-GET /api/v1/tournaments/{tournament_id}/bracket
 ```
+
+Admin refresh routes are listed under [Background Refresh Jobs](#background-refresh-jobs). The full reference, including parameters, rate limits and error codes, is in [docs/api/v1.md](../docs/api/v1.md); the generated OpenAPI docs are served at `/docs`.
 
 Versioning keeps the API contract stable when future breaking changes are introduced.
 
@@ -196,13 +207,7 @@ PostgreSQL is used as the main database and cache layer.
 
 If running the backend locally, ensure `.env` uses `localhost`. If running via Docker, `.env.docker` must use `db` as the host.
 
-Alembic handles migrations.
-
-Initialize migrations:
-
-```bash
-alembic init alembic
-```
+Alembic handles migrations. Alembic is already initialized in `alembic/` (configured by `alembic.ini`); do not run `alembic init` again.
 
 Run migrations:
 
@@ -262,7 +267,7 @@ docker exec -it postgres_db psql -U app_user -d app_db
 
 ## Caching
 
-The backend caches API responses in PostgreSQL to reduce repeated database work and protect the external API quota.
+The backend caches its own response payloads in PostgreSQL (the `cache_entries` table) to reduce repeated database work. User-facing requests never call API-Football; the external API quota is protected by the scheduled refresh jobs, which are the only callers of API-Football.
 
 Cache entries include:
 
@@ -275,11 +280,11 @@ expires_at
 
 Rules:
 
-- Fresh cache is returned immediately
-- Cache miss queries the database or external source depending on the endpoint
-- Stale cache can be returned with delayed metadata when refresh fails
-- Live data uses shorter TTLs than scheduled or completed data
+- Unexpired cache is returned immediately (after validation against the response schema)
+- An expired entry is treated as a miss: the response is rebuilt from the database and cached again
+- TTLs depend on the tournament phase and live match state (`app/constants/cache_ttl.py`, `app/utils/cache_helper.py`); live data uses shorter TTLs than scheduled or completed data
 - Refresh jobs invalidate affected cache entries after writing new data
+- Match events responses include freshness metadata (`is_delayed`) so the frontend can show a delay notice when the events refresh job has failed or fallen behind during a live match
 
 ---
 
@@ -287,7 +292,7 @@ Rules:
 
 Tournament data refreshes are handled through protected backend admin endpoints.
 
-External schedulers trigger refresh endpoints over HTTP. The backend handles API-Football communication, data transformation, database updates, cache invalidation, and refresh logging.
+External schedulers trigger refresh endpoints over HTTP; the current provider is cron-job.org, but any scheduler that can send an authenticated HTTP request works. Schedules are listed in the [root README](../README.md#scheduled-data-refresh). The backend handles API-Football communication, data transformation, database updates, cache invalidation, and recording each run in the `refresh_jobs` table.
 
 Refresh flow:
 
@@ -333,8 +338,8 @@ app/api/v1/clients/
 
 The refresh process (general):
 
-1. Finds refreshable tournaments based on tournament dates
-2. Fetches updated data from API-Football
+1. Finds refreshable tournaments based on tournament dates and `margin_days` (match events instead target live and recently kicked-off matches)
+2. Fetches updated data from API-Football (team rankings are derived from stored knockout results instead)
 3. Converts external responses into internal schemas
 4. Calls existing update services
 5. Upserts database records
@@ -346,6 +351,7 @@ Refresh responses include summaries:
 ```json
 {
     "message": "Matches refresh completed",
+    "resource_name": "Matches",
     "tournaments_checked": 2,
     "tournaments_refreshed": 2,
     "tournaments_skipped": 0,
@@ -368,7 +374,7 @@ The scheduler only triggers endpoints. It does not contain API-Football credenti
 
 ## Error Handling
 
-Errors should follow the standard response shape:
+Application errors are raised as `AppError` subclasses (`app/schemas/errors.py`) and converted by a central exception handler registered in `app/main.py` into the standard response shape:
 
 ```json
 {
@@ -382,10 +388,11 @@ Errors should follow the standard response shape:
 
 Rules:
 
-- Known errors return controlled messages
-- Unknown errors return generic 500 responses
-- Unexpected exceptions are logged
-- Sentry captures unexpected failures
+- Known errors return controlled messages (`NOT_FOUND`, `UNAUTHORIZED`, `RATE_LIMITED`)
+- Route handlers do not catch exceptions themselves; services raise `AppError` subclasses
+- Request validation errors (`422`) and database-unavailable errors (`503`) currently use FastAPI's default `{"detail": ...}` body rather than the standard shape
+- Unhandled exceptions return a generic 500 response
+- Sentry captures unhandled failures when `SENTRY_DSN` is set
 
 ---
 
@@ -406,33 +413,32 @@ Backend security rules:
 
 Rate limiting protects the API and database from abuse.
 
-Initial limits:
+Limits are applied per client IP with slowapi (`app/middleware/rate_limit.py`) and set per route with `@limiter.limit`:
 
 ```txt
-General endpoints: 100/min/IP
-Standings endpoint: 60/min/IP
-Search endpoint: 30/min/IP
-Admin endpoints: 3/min/IP
+Tournament- and match-scoped GET endpoints: 60/min/IP
+Default (routes without a decorator, e.g. GET /tournaments): 100/min/IP
+Admin refresh endpoints: 3/min/IP
+Rate-limit test route (non-production only): 5/min/IP
 ```
 
-Search input should also be debounced on the frontend.
-
-Cache refresh cooldown is separate from request rate limiting.
+Rate limit counters are kept in memory per process. Exceeded limits return `429` with code `RATE_LIMITED`.
 
 ---
 
 ## Observability
 
-The backend should provide:
+The backend provides:
 
-- Sentry exception reporting
-- Request logging middleware
-- Cache hit/miss/stale logs
-- Refresh job execution logs
-- Refresh summaries and failure tracking
+- Sentry exception reporting (when `SENTRY_DSN` is set)
+- Request logging middleware (`app/middleware/logging.py`, using structlog)
+- Refresh job records in the `refresh_jobs` table (status, start and finish times)
+- Refresh summaries and failure tracking in admin endpoint responses
 - Health endpoint for uptime monitoring
 
-Request logs should include:
+Cache hits and misses are not currently logged.
+
+Request logs include the following fields (requests to `/api/v1/health` are not logged), and each response carries the request ID in an `X-Request-ID` header:
 
 ```txt
 method
@@ -520,14 +526,14 @@ load-tests/
     teamNavigationSpikeTest.js
 
   statistics/
-  normalPlayerLeaderboardsTest.js
-  playerLeaderboardsTestSpikeTest.js
-  stressPlayerLeaderboardsTest.js
+    normalPlayerLeaderboardsTest.js
+    playerLeaderboardSpikeTest.js
+    stressPlayerLeaderboardsTest.js
 
   bracket/
-  normalBracketTest.js
-  bracketSpikeTest.js
-  stressBracketTest.js
+    normalBracketTest.js
+    bracketSpikeTest.js
+    stressBracketTest.js
 ```
 
 Shared load test values are defined in:
@@ -621,6 +627,12 @@ After installing new packages:
 
 ```bash
 python -m pip freeze > requirements.txt
+```
+
+Run this from Git Bash, WSL, macOS or Linux. In Windows PowerShell 5.1, `>` writes UTF-16 files (and `Out-File -Encoding utf8` adds a byte-order mark); use `cmd` redirection instead so the file stays plain UTF-8:
+
+```powershell
+cmd /c "python -m pip freeze > requirements.txt"
 ```
 
 Dev dependencies are managed separately:
