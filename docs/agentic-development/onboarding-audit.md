@@ -1,6 +1,8 @@
 # Repository Onboarding Audit (2026-12-20)
 
 > **Historical snapshot.** This document records what an onboarding audit found on one date, against one commit. It is not maintained and will drift from the code. For the current state, use the READMEs, `docs/api/v1.md`, `docs/database/schema.md` and `docs/decisions.md`.
+>
+> Findings from a later fresh-session review are recorded separately under [Follow-up Findings](#follow-up-findings-fresh-session-review-2026-12-21). The sections before it are unchanged.
 
 ## Audit Details
 
@@ -172,3 +174,96 @@ These remained unanswered at the time of the audit:
 - Which PostgreSQL version Neon runs (D-8).
 - What the `.env.example` files contain, and whether `VITE_ENABLE_BRACKET` is still set in the Vercel project.
 - Whether cron-job.org alerting depends on specific status codes (D-7).
+
+## Follow-up Findings: Fresh-Session Review (2026-12-21)
+
+These findings were **not part of the original audit**. They come from a repository comprehension review run in a new Claude Code session, at commit `a534797` on `chore/183-claude-code-setup`. The review was read-only: findings come from reading code and docs, and none was reproduced by running the application. Line numbers refer to that commit. No fixes have been made and no GitHub issues filed.
+
+Each finding is classified as one of:
+
+- **Verified discrepancy:** the documentation and the code disagree, confirmed by reading both.
+- **Suspected defect:** the code behaviour cited was confirmed by reading, but whether it causes a failure in practice needs investigation.
+
+| ID   | Finding                                                                       | Classification       | Priority                                                   |
+| ---- | ----------------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------- |
+| FR-1 | Final team rankings may never be assigned after a tournament ends             | Suspected defect     | **Prioritized** for the cache and refresh reliability work |
+| FR-2 | Squad refresh updates players without clearing other caches that contain them | Suspected defect     | Low                                                        |
+| FR-3 | `margin_days` documentation does not match the refresh window                 | Verified discrepancy | Low                                                        |
+| FR-4 | Schedule page does not poll during live matches                               | Verified discrepancy | Medium                                                     |
+| FR-5 | Test plan describes cache behaviour that does not exist                       | Verified discrepancy | Low                                                        |
+
+### FR-1: Final team rankings may never be assigned after a tournament ends
+
+**Classification:** Suspected defect. The maintainer has prioritized this for investigation during the future cache and refresh reliability remediation work, alongside D-4 and D-5.
+
+**Code references:**
+
+- `backend/app/api/v1/repositories/tournaments.py:24` selects only tournaments with `end_date >= today`.
+- `backend/app/api/v1/services/refresh_team_rankings.py:365` uses that query with `margin_days=0`, and the endpoint (`backend/app/api/v1/routers/admin.py:61`) takes no parameter to override it.
+- `backend/app/api/v1/services/refresh_team_rankings.py:220` assigns numeric ranks only once the stored final is finished.
+- `README.md:272` lists the job as daily. The time of day is not recorded in the repository.
+- In the seed data, the 2026 World Cup `end_date` is 2026-07-19 (`database/scripts/seeds/static/global/tournaments.sql`), and its final kicked off that day at 19:00 UTC and went to extra time (`world-cup-2026/04-matches.sql:124`).
+
+**Why it may fail:** the rankings job must run after the final's result is stored but before `end_date` passes. If the server clock is UTC, that left roughly two hours for the 2026 final. A daily job scheduled at any other time would miss it, and calling the endpoint later would skip the tournament.
+
+**Potential impact:**
+
+- `final_rank` stays null, so the Teams page shows the stage reached instead of the final rank (`frontend/src/components/tournamentTeams/TeamCard.tsx:19`).
+- The Teams page keeps polling every 5 minutes (`frontend/src/hooks/useTournamentTeams.ts:22`), and its cache keeps a 1-hour TTL instead of 7 days (`backend/app/utils/cache_helper.py:192`).
+- Player leaderboards have the same cutoff and a daily cadence (`backend/app/api/v1/services/refresh_player_leaderboards.py:137`), so they may miss statistics from the final. The other tournament-based refreshes share the cutoff but run more often, except team squads.
+
+**To investigate:** the cron-job.org run time, the server time zone, whether API-Football has final statistics before the cutoff, and whether past tournaments got their ranks from the refresh or from seed files (`08-tournament-team-ranks.sql`), which could hide the problem.
+
+### FR-2: Squad refresh updates players without clearing other caches that contain them
+
+**Classification:** Suspected defect. Related to D-4, but affects different caches.
+
+**Code references:**
+
+- `backend/app/api/v1/services/team_players.py:32` upserts shared `players` rows (name, photo, nationality, height and so on), then line 58 clears only `team_squad:{tournament_id}:*`.
+- Cached leaderboards and match events embed player details (`backend/app/schemas/player_leaderboards.py`, `backend/app/schemas/match_events.py`).
+
+**Potential impact:** a changed player name or photo can appear on the squad page while leaderboards and match events still show the old value. Staleness is limited by the TTL: 15 minutes for leaderboards of an active tournament, 1 day for events of a finished match, and up to 7 days for a finished tournament's leaderboards. Scores and statistics are not affected.
+
+**To investigate:** how often player details change in practice, and whether the CLAUDE.md rule on dependent caches should cover this case or the TTL is acceptable.
+
+### FR-3: `margin_days` documentation does not match the refresh window
+
+**Classification:** Verified discrepancy.
+
+**Code references:**
+
+- `docs/api/v1.md:146-148` describes `margin_days` as "Days around tournament dates to include".
+- `backend/app/api/v1/repositories/tournaments.py:23-24` applies the margin only before `start_date`. Nothing extends the window past `end_date`.
+
+**Potential impact:** an operator could expect `margin_days` to refresh a tournament that has just ended. The call succeeds but silently leaves that tournament out. Whether the documentation or the query reflects the intended behaviour should be decided together with FR-1.
+
+### FR-4: Schedule page does not poll during live matches
+
+**Classification:** Verified discrepancy. Whether to change the code or the documentation is a maintainer decision.
+
+**Code references:**
+
+- `docs/user-stories/match-schedule-and-details.md:66` requires match data to auto-refresh while a live match exists, and `README.md:82` describes live matches auto-refreshing.
+- `frontend/src/hooks/useMatches.ts:11` sets no `refetchInterval`. Polling exists only for match details, match events and tournament teams (`useMatch.ts:13`, `useMatchEvents.ts:16`, `useTournamentTeams.ts:15`).
+
+**Potential impact:** scores on a schedule page left open can go out of date during live matches. Data still refreshes when it is stale (after 5 minutes) and the page is reopened or the window regains focus.
+
+### FR-5: Test plan describes cache behaviour that does not exist
+
+**Classification:** Verified discrepancy. P1-7 corrected the same stale-fallback claim in `backend/README.md`, but not here.
+
+**Code references:**
+
+- `docs/test-plan.md:46` and `:341` list stale fallback, but `backend/app/api/v1/services/cache.py:13` treats an expired entry as a miss.
+- `docs/test-plan.md:343` lists refresh cooldown behaviour, but no cooldown exists in `backend/app/`. The only limit is the 3/minute rate limit in `backend/app/api/v1/routers/admin.py`.
+- `docs/test-plan.md:326` lists cache hit, miss and stale logs, but the backend does not log cache activity.
+
+**Potential impact:** the plan suggests test coverage and logging that do not exist, which could mislead someone planning tests or diagnosing a cache problem. Runtime behaviour is not affected.
+
+### Original findings confirmed again
+
+The review also reached these existing findings independently. They are not new, and their entries above are unchanged.
+
+- **D-4:** the standings refresh clears only `standings` (`backend/app/api/v1/services/standings.py:130`), and the matches refresh clears only `matches` and `bracket` (`backend/app/api/v1/services/matches.py:108-109`). Neither clears `team_profile` or `team_matches`.
+- **D-5:** the refresh loops catch exceptions without rolling back the session (for example `backend/app/api/v1/services/refresh_matches.py:143`), and `backend/app/` contains no `rollback` call. The effect on later tournaments in the same run is still untested.
