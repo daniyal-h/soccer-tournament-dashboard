@@ -35,7 +35,7 @@ The approval, testing and documentation rules in [CLAUDE.md](../../CLAUDE.md) ap
 | High     | FR-1, FR-3 | Final rankings and the refresh window                     | Investigate | 1     | —     |
 | High     | D-1        | CI type check covers no files                             | Resolved    | 2     | #184  |
 | High     | CD-1       | CD reports success without verifying the deploy           | Resolved    | 2     | #184  |
-| High     | D-2        | Rate-limit client IP and admin token comparison           | Investigate | 3     | —     |
+| High     | D-2        | Rate-limit client IP and admin token comparison           | Implemented | 3     | #186  |
 | Medium   | D-4        | Team caches not invalidated on refresh                    | Confirmed   | 1     | —     |
 | Medium   | D-5        | Refresh rollback, overlap and stuck jobs                  | Investigate | 1     | —     |
 | Medium   | FR-4       | Schedule page does not poll during live matches           | Confirmed   | 1     | —     |
@@ -235,7 +235,7 @@ Resolved: CI on PR #191 (run 50928356646) ran on Node 24.24.0 and Python 3.13.18
 
 ## Theme 3: Security
 
-### D-2: Rate-limit client IP and admin token comparison (High, Investigate)
+### D-2: Rate-limit client IP and admin token comparison (High, Implemented)
 
 **Evidence:** `middleware/rate_limit.py` keys every limit, including the 3/minute admin limit, on the first `X-Forwarded-For` value, which a client can set. `core/auth.py` compares the admin token with `!=`, which is not constant-time. Both facts are confirmed. Whether the limit can be bypassed depends on how Render's proxy sets the header.
 
@@ -243,9 +243,26 @@ Resolved: CI on PR #191 (run 50928356646) ran on Node 24.24.0 and Python 3.13.18
 
 **Acceptance criteria:**
 
-- [ ] Render's header behaviour is recorded.
-- [ ] A forged `X-Forwarded-For` does not give a client a new rate-limit bucket, and separate clients still get separate buckets behind the proxy.
-- [ ] Token comparison is constant-time, and valid, invalid and non-ASCII tokens are covered by unit tests.
+- [x] Render's header behaviour is recorded.
+- [ ] A forged `X-Forwarded-For` does not give a client a new rate-limit bucket, and separate clients still get separate buckets behind the proxy (verified locally; staging check pending).
+- [x] Token comparison is constant-time, and valid, invalid and non-ASCII tokens are covered by unit tests.
+
+**Investigation (#186, 2026-12-22):** a temporary log on staging recorded the proxy headers for requests with forged values, from two networks:
+
+- Render keeps a client-supplied `X-Forwarded-For` and appends the real client, a Cloudflare edge address and Render's internal proxy. The old key, its first value, was forgeable on staging.
+- `CF-Connecting-IP` always held the real client. Cloudflare rejected a request sending its own (error 1000) and replaced a forged `True-Client-IP`. `X-Real-IP` was absent and `Forwarded` passed through unchanged.
+- The connecting address is Render's internal proxy, shared by all clients.
+
+The investigation also found that failed admin authentication was never rate-limited: the token dependency rejected the request before slowapi's decorator counted it, and decorated routes skip the default limit.
+
+**Implementation (#186, 2026-12-22):**
+
+- The limiter keys on `CF-Connecting-IP`, counts IPv6 per /64 and falls back to the connecting address. See [ADR 15](../decisions.md#15-rate-limit-client-identity-cloudflares-cf-connecting-ip), including its limitations.
+- The admin token is compared with `secrets.compare_digest` on bytes. Comparing `str` values would raise on non-ASCII input.
+- Admin routes check their limit before the token (`enforce_route_limit`), so wrong or missing tokens count towards it.
+- A missing `Authorization` header still returns `422` (D-7).
+
+Verified locally with unit and integration tests. Resolved once the forged-header check passes on staging after the deploy.
 
 ## Theme 4: Environment, Database and Migrations
 

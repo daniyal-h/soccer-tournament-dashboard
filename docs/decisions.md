@@ -275,3 +275,31 @@ Returning the commit SHA from the health endpoint would add a setting and change
 The script fails closed: a hook response without a deploy ID, an unrecognised status, a SHA mismatch, an unhealthy backend or a timeout all fail the job. It does not search the deploy history for a matching deploy, because history cannot reliably tell this run's deploy apart from another deploy of the same commit.
 
 Building one image and promoting it would guarantee the same artifact in both environments. It would also need a container registry and image-backed Render services, which is more infrastructure than this project needs. Promotion is therefore "same commit, verified on staging" rather than "same artifact".
+
+---
+
+## 15. Rate-limit Client Identity: Cloudflare's CF-Connecting-IP
+
+**Status:** Accepted (2026-12-22, #186).
+
+**Decision:** Rate limits are keyed on the `CF-Connecting-IP` header, which Cloudflare sets in front of Render. IPv6 clients are counted per /64 prefix, and IPv4-mapped IPv6 addresses are treated as IPv4. When the header is missing or is not a valid IP address, the limiter falls back to the connecting address. `X-Forwarded-For` and the other client-supplied headers are never trusted. Admin routes check their limit before the admin token, so failed authentication attempts count towards it.
+
+**Alternatives considered:**
+- The first `X-Forwarded-For` value (the previous approach)
+- The `X-Forwarded-For` entry a fixed number of hops from the right
+- The connecting address alone
+
+**Reasoning:**
+
+Staging requests with forged headers on 2026-12-22 showed how Render forwards a request. Cloudflare and Render's internal proxy append to `X-Forwarded-For` without removing what the client sent, so its first value is client-controlled. That made the previous key forgeable: a client got a fresh bucket for every made-up address. `CF-Connecting-IP` always held the real client address. Cloudflare rejected a request that sent its own `CF-Connecting-IP` (error 1000), and replaced a forged `True-Client-IP`. `Forwarded` passed through unchanged. Requests from two networks gave two different addresses.
+
+Counting a fixed number of hops from the right of `X-Forwarded-For` also gave the real address, but it depends on Render keeping exactly two proxies in front of the app. One hop fewer would make the key forgeable again, and one more would key on a shared Cloudflare address. The connecting address is Render's internal proxy, which differs between requests and is shared by all clients, so it cannot separate them.
+
+The fallback is chosen to fail closed. Behind a proxy it puts clients into a shared bucket, which makes limits stricter rather than bypassable. Locally and in Docker Compose, where there is no Cloudflare, it is the client's own address, as before.
+
+One IPv6 connection usually controls a whole /64, so counting each IPv6 address separately would let one client rotate through new buckets.
+
+**Limitations:**
+- This relies on Render continuing to serve the backend through Cloudflare. Whether the backend can be reached without passing through Cloudflare was not verified. If Render's routing changes, re-run the forged-header check on staging.
+- Counting failed authentication attempts means anyone sending from the scheduler's address can use up the admin limit and delay a refresh. cron-job.org sends from shared addresses. This was accepted because guessing the token is now capped at 3 attempts per minute per route for each client, where before it was unlimited.
+- The admin limit runs through slowapi's internal `_check_request_limit` (pinned at 0.1.9). The admin rate-limit tests fail if an upgrade changes it.
