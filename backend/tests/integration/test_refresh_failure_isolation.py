@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from app.api.v1.services import refresh_runner
 from app.api.v1.services import refresh_standings as refresh_standings_service
 from app.models.enums import JobName, JobStatus
 from app.models.refresh_job import RefreshJob
@@ -65,7 +66,7 @@ def test_database_error_in_one_tournament_leaves_later_tournaments_refreshed(
     failing, healthy = two_tournaments
 
     mocker.patch.object(
-        refresh_standings_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[failing, healthy],
     )

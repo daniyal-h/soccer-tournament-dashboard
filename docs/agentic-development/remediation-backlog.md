@@ -135,7 +135,7 @@ Verified locally. Resolved once CI passes on the pull request.
 
 **Implementation (#187, 2026-12-22):**
 
-- All six refresh services roll back after a failed tournament or match, and before marking a failed job. `tests/integration/test_refresh_failure_isolation.py` covers the reproduction, and `tests/unit/services/test_refresh_rollback.py` covers every service. Both fail without the change.
+- All six refresh services roll back after a failed tournament or match, and before marking a failed job. The five tournament refreshes share this loop through `run_tournament_refresh` (`services/refresh_runner.py`), which was extracted after SonarCloud flagged the loop as duplicated new code on PR #197. Match events keeps its own loop, which iterates over matches. `tests/integration/test_refresh_failure_isolation.py` covers the reproduction, and `tests/unit/services/test_refresh_rollback.py` covers every service. Both fail without the change.
 - Starting a job marks jobs of the same name `running` for over 30 minutes as `failed` (`STALE_RUNNING_JOB_AFTER`), covered in `test_refresh_jobs_repo.py`. A crashed run can still stay `running` until the next run of that job starts.
 - No lock against overlapping runs. The reasons are in [ADR 16](../decisions.md#16-refresh-window-and-failure-isolation).
 - `RefreshFailure.season` is typed `str | None`. The match events summary keeps `tournaments_checked`, which counts matches; this is documented in `docs/api/v1.md` and the field is unchanged.

@@ -8,6 +8,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from app.api.v1.repositories import refresh_jobs as refresh_jobs_repo
+from app.api.v1.services import matches as matches_service
 from app.api.v1.services import (
     refresh_match_events,
     refresh_matches,
@@ -16,6 +18,7 @@ from app.api.v1.services import (
     refresh_team_rankings,
     refresh_team_squads,
 )
+from app.api.v1.services import tournaments as tournaments_service
 
 ITEM = SimpleNamespace(id=1, tournament_id=1, external_api_id=10, season="2026")
 
@@ -24,37 +27,37 @@ SERVICES = [
     (
         refresh_standings,
         lambda db: refresh_standings.refresh_standings(db, margin_days=1),
-        ("tournaments_service", "get_refreshable_tournaments"),
+        (tournaments_service, "get_refreshable_tournaments"),
         "get_standings_for_tournament",
     ),
     (
         refresh_matches,
         lambda db: refresh_matches.refresh_matches(db, margin_days=1),
-        ("tournaments_service", "get_refreshable_tournaments"),
+        (tournaments_service, "get_refreshable_tournaments"),
         "fetch_matches_for_tournament",
     ),
     (
         refresh_match_events,
         refresh_match_events.refresh_match_events,
-        ("matches_service", "get_live_matches"),
+        (matches_service, "get_live_matches"),
         "fetch_match_events_for_match",
     ),
     (
         refresh_team_rankings,
         refresh_team_rankings.refresh_team_rankings,
-        ("tournaments_service", "get_refreshable_tournaments"),
+        (tournaments_service, "get_refreshable_tournaments"),
         "derive_team_rankings",
     ),
     (
         refresh_team_squads,
         refresh_team_squads.refresh_team_squads,
-        ("tournaments_service", "get_refreshable_tournaments"),
+        (tournaments_service, "get_refreshable_tournaments"),
         "fetch_team_squads_data_for_tournament",
     ),
     (
         refresh_player_leaderboards,
         refresh_player_leaderboards.refresh_player_leaderboards,
-        ("tournaments_service", "get_refreshable_tournaments"),
+        (tournaments_service, "get_refreshable_tournaments"),
         "fetch_player_leaderboards_for_tournament",
     ),
 ]
@@ -67,11 +70,13 @@ def setup_service(mocker, module, loader, **loader_kwargs):
     calls = Mock()
     db = calls.db
 
-    mocker.patch.object(module.refresh_jobs_repo, "create_job", return_value=5)
-    mocker.patch.object(module.refresh_jobs_repo, "complete_job", calls.complete_job)
+    # patch the shared modules, so it works whether the service runs its own loop
+    # (match events) or uses refresh_runner (the tournament refreshes)
+    mocker.patch.object(refresh_jobs_repo, "create_job", return_value=5)
+    mocker.patch.object(refresh_jobs_repo, "complete_job", calls.complete_job)
 
     loader_module, loader_name = loader
-    mocker.patch.object(getattr(module, loader_module), loader_name, **loader_kwargs)
+    mocker.patch.object(loader_module, loader_name, **loader_kwargs)
 
     return db, calls
 

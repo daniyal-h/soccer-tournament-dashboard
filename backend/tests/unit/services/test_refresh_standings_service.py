@@ -3,6 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from app.api.v1.services import refresh_runner
 from app.api.v1.services import refresh_standings as refresh_standings_service
 from app.constants.external_apis import API_FOOTBALL_STANDINGS_ENDPOINT
 from app.models.enums import JobName
@@ -68,12 +69,12 @@ def make_api_response() -> dict:
 
 def mock_refresh_job_lifecycle(mocker, job_id: int = 123):
     create_job = mocker.patch.object(
-        refresh_standings_service.refresh_jobs_repo,
+        refresh_runner.refresh_jobs_repo,
         "create_job",
         return_value=job_id,
     )
     complete_job = mocker.patch.object(
-        refresh_standings_service.refresh_jobs_repo,
+        refresh_runner.refresh_jobs_repo,
         "complete_job",
     )
 
@@ -289,7 +290,7 @@ def test_refresh_standings_marks_job_failed_and_reraises_when_command_fails(mock
     create_job, complete_job = mock_refresh_job_lifecycle(mocker, job_id=456)
 
     mocker.patch.object(
-        refresh_standings_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         side_effect=RuntimeError("tournament lookup failed"),
     )
@@ -316,7 +317,7 @@ def test_refresh_standings_continues_after_skipped_tournament(mocker, db):
     tournament_b = make_tournament(tournament_id=2, external_api_id=4)
 
     mocker.patch.object(
-        refresh_standings_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[tournament_a, tournament_b],
     )
@@ -350,7 +351,7 @@ def test_refresh_standings_updates_each_tournament_and_returns_success_summary(m
     rows_b = [Mock()]
 
     get_refreshable_tournaments = mocker.patch.object(
-        refresh_standings_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[tournament_a, tournament_b],
     )
@@ -394,7 +395,7 @@ def test_refresh_standings_skips_tournament_when_api_returns_no_rows(mocker, db)
     tournament = make_tournament()
 
     mocker.patch.object(
-        refresh_standings_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[tournament],
     )
@@ -427,7 +428,7 @@ def test_refresh_standings_records_failure_and_continues_with_next_tournament(mo
     successful_rows = [Mock(), Mock(), Mock()]
 
     mocker.patch.object(
-        refresh_standings_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[failing_tournament, successful_tournament],
     )
@@ -469,7 +470,7 @@ def test_refresh_standings_records_update_failure_and_does_not_mark_refreshed(mo
     rows = [Mock(), Mock()]
 
     mocker.patch.object(
-        refresh_standings_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[tournament],
     )
@@ -505,7 +506,7 @@ def test_refresh_standings_records_update_failure_and_does_not_mark_refreshed(mo
 
 def test_refresh_standings_returns_empty_summary_when_no_tournaments_are_refreshable(mocker, db):
     mocker.patch.object(
-        refresh_standings_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[],
     )

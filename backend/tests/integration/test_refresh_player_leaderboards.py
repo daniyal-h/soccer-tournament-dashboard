@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from app.api.v1.services import refresh_player_leaderboards as refresh_service
+from app.api.v1.services import refresh_runner
 from app.models.cache_entry import CacheEntry
 from app.models.enums import JobName, JobStatus, LeaderboardType
 from app.models.player_leaderboards import PlayerLeaderboard
@@ -113,7 +114,7 @@ def test_refresh_player_leaderboards_full_flow_replaces_rows_tracks_job_and_inva
     db_session.commit()
 
     mocker.patch.object(
-        refresh_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[tournament],
     )

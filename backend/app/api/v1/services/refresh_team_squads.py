@@ -3,13 +3,12 @@ from datetime import date
 from sqlalchemy.orm import Session
 
 from app.api.v1.clients.football_api import football_get
-from app.api.v1.repositories import refresh_jobs as refresh_jobs_repo
+from app.api.v1.services import refresh_runner
 from app.api.v1.services import team_players as team_players_service
-from app.api.v1.services import tournaments as tournaments_service
 from app.constants.external_apis import API_FOOTBALL_PLAYERS_ENDPOINT, TEAM_SQUADS_MARGIN_DAYS
 from app.models.enums import JobName
+from app.models.tournament import Tournament
 from app.schemas.teams import TeamPlayerRefreshRow
-from app.utils.refresh_summary import RefreshSummary
 
 
 def normalize_height(value: str | None) -> int | None:
@@ -163,46 +162,20 @@ def refresh_team_squads(
     Upsert players and tournament-scoped team player registrations.
     Later this same API sweep can also upsert player_stats.
     """
-    job_id = refresh_jobs_repo.create_job(db, JobName.TEAM_SQUADS_REFRESH)
-    summary = RefreshSummary(resource_name="Team Squads")
 
-    try:
-        tournaments = tournaments_service.get_refreshable_tournaments(db, margin_days)
-        summary.tournaments_checked = len(tournaments)
+    def refresh_tournament(tournament: Tournament) -> int | None:
+        rows = fetch_team_squads_data_for_tournament(tournament)
 
-        for tournament in tournaments:
-            try:
-                rows = fetch_team_squads_data_for_tournament(tournament)
+        if not rows:
+            return None
 
-                if not rows:
-                    summary.mark_skipped()
-                    continue
+        team_players_service.update_team_players(
+            db=db,
+            tournament_id=tournament.id,
+            rows=rows,
+        )
+        return len(rows)
 
-                team_players_service.update_team_players(
-                    db=db,
-                    tournament_id=tournament.id,
-                    rows=rows,
-                )
-
-                summary.mark_refreshed(rows_count=len(rows))
-
-            except Exception as exc:
-                # discard this item's partial work so the session stays usable
-                db.rollback()
-                summary.add_failure(
-                    tournament_id=tournament.id,
-                    external_api_id=tournament.external_api_id,
-                    season=tournament.season,
-                    reason=str(exc),
-                )
-
-        success = not summary.has_failures()
-        result = summary.to_dict()
-
-    except Exception:
-        db.rollback()
-        refresh_jobs_repo.complete_job(db, job_id, success=False)
-        raise
-
-    refresh_jobs_repo.complete_job(db, job_id, success=success)
-    return result
+    return refresh_runner.run_tournament_refresh(
+        db, JobName.TEAM_SQUADS_REFRESH, "Team Squads", margin_days, refresh_tournament
+    )
