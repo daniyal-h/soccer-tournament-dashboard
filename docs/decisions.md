@@ -308,18 +308,34 @@ One IPv6 connection usually controls a whole /64, so counting each IPv6 address 
 
 **Status:** Accepted (2026-12-22, #187).
 
-**Decision:** Tournament-based refreshes include a tournament until 1 day after its `end_date` (`REFRESH_POST_END_GRACE_DAYS` in `backend/app/constants/external_apis.py`), and the window is computed from the UTC date. `margin_days` applies only before `start_date`.
+**Decision:**
+- Tournament-based refreshes include a tournament until 1 day after its `end_date` (`REFRESH_POST_END_GRACE_DAYS` in `backend/app/constants/external_apis.py`), and the window is computed from the UTC date. `margin_days` applies only before `start_date`.
+- When one tournament (or match) fails, the refresh rolls back the session before recording the failure and moving on. A failure outside the loop rolls back before the job is marked failed.
+- Starting a job marks jobs of the same name that have been `running` for more than 30 minutes as `failed` (`STALE_RUNNING_JOB_AFTER` in `backend/app/constants/refresh_jobs.py`).
+- Overlapping runs of the same job are not locked.
 
 **Alternatives considered:**
 - Stopping at `end_date` (the previous behaviour)
 - Extending the window only for team rankings and player leaderboards
 - A longer grace period, or a `margin_days` that also applies after the end
+- A separate database session per tournament, instead of a rollback
+- A per-job PostgreSQL advisory lock against overlapping runs
 
-**Reasoning:**
+**Reasoning (refresh window):**
 
 The daily rankings and leaderboards jobs ran at 05:45 and 05:30 UTC. A final played on `end_date`, like the 2026 World Cup final at 19:00 UTC on 2026-07-19, finished after that day's runs, and the next day's runs no longer selected the tournament. The refresh therefore could not assign final ranks or fetch the final's statistics (FR-1 in the remediation backlog). One extra day covers a final that ends late on `end_date` for any daily run time. Applying it to every job keeps one shared rule, and it costs at most one more day of API-Football requests per tournament. Tournaments that ended earlier are still skipped, so quota use stays bounded.
 
 Using the UTC date makes the window independent of the server's time zone, consistent with the UTC kickoff times stored for matches.
 
+**Reasoning (failure isolation):**
+
+All refreshes in one request share a session. An integration test that broke the standings unique index for one tournament showed that, without a rollback, every later database call in the run failed with `PendingRollbackError`. That included marking the job failed, so the refresh raised (the endpoint returns 500) and the job stayed `running`. A rollback per item is the smallest change that restores the session. It also discards partial work that a later commit would otherwise have saved, for example rankings updated for some teams before an error. A separate session per tournament would also isolate failures, but it would change how every update service receives its session.
+
+A crashed process cannot finalize its job, and the match events delay notice treats a `running` latest job as still in progress. Expiring old `running` jobs when the next run starts needs no schema change and no background task. 30 minutes is meant to stay above any normal run, including the paginated squad refresh, so that a run still working is not marked failed. Run durations have not been measured: if a job regularly takes longer, raise the threshold.
+
+Every refresh write replaces or upserts one tournament's (or one match's) rows, in a single transaction except for squads, which commit players before squad registrations. The next scheduled run rewrites them. Two overlapping runs therefore either both succeed, or one hits a database error that the rollback isolates and the next run repairs. A lock would add a new failure mode (a lock held by a stuck run) to prevent nothing more than that. If an overlap is later shown to leave data wrong after the next run, add a per-job advisory lock.
+
 **Limitations:**
 - A final postponed by more than a day past `end_date` is not picked up. The tournament's `end_date` would need correcting.
+- A crashed run's job stays `running` until the next run of the same job starts, so after a tournament's last scheduled run it can remain `running`. This only affects the delay notice for live matches, and none are live by then.
+- Overlapping runs can both call API-Football for the same tournament, which uses extra quota.

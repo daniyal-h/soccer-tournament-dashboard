@@ -151,6 +151,8 @@ def refresh_player_leaderboards(db: Session) -> dict:
                 summary.mark_refreshed(rows_count=len(rows))
 
             except Exception as exc:
+                # discard this item's partial work so the session stays usable
+                db.rollback()
                 summary.add_failure(
                     tournament_id=tournament.id,
                     external_api_id=tournament.external_api_id,
@@ -162,6 +164,7 @@ def refresh_player_leaderboards(db: Session) -> dict:
         result = summary.to_dict()
 
     except Exception:
+        db.rollback()
         refresh_jobs_repo.complete_job(db, job_id, success=False)
         raise
 

@@ -1,5 +1,6 @@
 from datetime import date
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -407,7 +408,7 @@ def test_refresh_team_squads_skips_tournament_with_no_rows(mocker):
 
 
 def test_refresh_team_squads_records_tournament_failure_and_completes_failed_job(mocker):
-    db = object()
+    db = Mock()
     good_tournament = SimpleNamespace(id=1, external_api_id=10, season="2026")
     bad_tournament = SimpleNamespace(id=2, external_api_id=20, season="2027")
     row = SimpleNamespace(external_team_id=50, external_player_id=10)
@@ -439,6 +440,8 @@ def test_refresh_team_squads_records_tournament_failure_and_completes_failed_job
         rows=[row],
     )
     complete_job.assert_called_once_with(db, 777, success=False)
+    # the failed work is discarded before the job is completed
+    db.rollback.assert_called_once_with()
 
     assert result["tournaments_checked"] == 2
     assert result["tournaments_refreshed"] == 1
@@ -454,7 +457,7 @@ def test_refresh_team_squads_records_tournament_failure_and_completes_failed_job
 
 
 def test_refresh_team_squads_completes_failed_job_and_reraises_outer_failure(mocker):
-    db = object()
+    db = Mock()
 
     mocker.patch(
         "app.api.v1.services.refresh_team_squads.refresh_jobs_repo.create_job",
@@ -472,6 +475,8 @@ def test_refresh_team_squads_completes_failed_job_and_reraises_outer_failure(moc
         sut.refresh_team_squads(db)
 
     complete_job.assert_called_once_with(db, 777, success=False)
+    # the failed work is discarded before the job is completed
+    db.rollback.assert_called_once_with()
 
 
 def test_refresh_team_squads_continues_after_skipped_tournament(mocker):

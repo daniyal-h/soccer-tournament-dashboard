@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -683,7 +684,7 @@ def test_refresh_player_leaderboards_continues_after_empty_tournament(mocker):
 
 
 def test_refresh_player_leaderboards_records_tournament_failure_and_preserves_job(mocker):
-    db = object()
+    db = Mock()
     good_tournament = make_tournament(tournament_id=1, external_api_id=39, season="2024")
     bad_tournament = make_tournament(tournament_id=2, external_api_id=40, season="2025")
 
@@ -716,6 +717,8 @@ def test_refresh_player_leaderboards_records_tournament_failure_and_preserves_jo
 
     update.assert_called_once_with(db, good_tournament.id, good_rows)
     complete_job.assert_called_once_with(db, 123, success=False)
+    # the failed work is discarded before the job is completed
+    db.rollback.assert_called_once_with()
 
     assert result["tournaments_checked"] == 2
     assert result["tournaments_refreshed"] == 1
@@ -731,7 +734,7 @@ def test_refresh_player_leaderboards_records_tournament_failure_and_preserves_jo
 
 
 def test_refresh_player_leaderboards_marks_job_failed_when_tournament_loading_fails(mocker):
-    db = object()
+    db = Mock()
 
     mocker.patch.object(service.refresh_jobs_repo, "create_job", return_value=123)
     complete_job = mocker.patch.object(service.refresh_jobs_repo, "complete_job")
@@ -750,3 +753,5 @@ def test_refresh_player_leaderboards_marks_job_failed_when_tournament_loading_fa
 
     update.assert_not_called()
     complete_job.assert_called_once_with(db, 123, success=False)
+    # the failed work is discarded before the job is completed
+    db.rollback.assert_called_once_with()

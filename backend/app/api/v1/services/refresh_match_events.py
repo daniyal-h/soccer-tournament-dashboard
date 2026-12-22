@@ -131,6 +131,8 @@ def refresh_match_events(db: Session) -> dict:
                 summary.mark_refreshed(rows_count=len(rows))
 
             except Exception as exc:
+                # discard this item's partial work so the session stays usable
+                db.rollback()
                 summary.add_failure(
                     tournament_id=match.tournament_id,
                     external_api_id=match.external_api_id,
@@ -142,6 +144,7 @@ def refresh_match_events(db: Session) -> dict:
         result = summary.to_dict()
 
     except Exception:
+        db.rollback()
         refresh_jobs_repo.complete_job(db, job_id, success=False)
         raise
 
