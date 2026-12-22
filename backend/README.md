@@ -413,7 +413,7 @@ Backend security rules:
 
 Rate limiting protects the API and database from abuse.
 
-Limits are applied per client IP with slowapi (`app/middleware/rate_limit.py`) and set per route with `@limiter.limit`:
+Limits are applied per client IP with slowapi (`app/middleware/rate_limit.py`) and set per route with `@limiter.limit`. The client IP comes from Cloudflare's `CF-Connecting-IP` header, with IPv6 counted per /64, and falls back to the connecting address when the header is absent, as it is locally ([ADR 15](../docs/decisions.md#15-rate-limit-client-identity-cloudflares-cf-connecting-ip)):
 
 ```txt
 Tournament- and match-scoped GET endpoints: 60/min/IP
@@ -423,6 +423,8 @@ Rate-limit test route (non-production only): 5/min/IP
 ```
 
 Rate limit counters are kept in memory per process. Exceeded limits return `429` with code `RATE_LIMITED`.
+
+Admin routes check the limit before the admin token (`enforce_route_limit`), so failed authentication attempts count towards it as well. The token itself is compared in constant time (`app/core/auth.py`).
 
 ---
 

@@ -24,6 +24,12 @@ def override_get_db() -> Generator[None, None, None]:
     yield None
 
 
+@pytest.fixture(autouse=True)
+def reset_rate_limits() -> None:
+    # counters are in memory and keyed by route, so isolate each test's requests
+    fastapi_app.state.limiter.reset()
+
+
 @pytest.fixture
 def app() -> Generator[FastAPI, None, None]:
     fastapi_app.dependency_overrides[get_db] = override_get_db
