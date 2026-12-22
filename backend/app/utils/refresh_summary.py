@@ -5,7 +5,8 @@ from dataclasses import asdict, dataclass, field
 class RefreshFailure:
     tournament_id: int
     external_api_id: int
-    season: str
+    # None for match events, which fail per match rather than per tournament
+    season: str | None
     reason: str
 
 

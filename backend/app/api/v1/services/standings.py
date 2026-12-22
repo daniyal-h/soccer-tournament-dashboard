@@ -128,3 +128,6 @@ def update_standings(db: Session, tournament_id: int, data: list[StandingRefresh
 
     standings_repo.update_standings_in_tournament(db, tournament_id, rows)
     cache_service.invalidate_cache(db, f"standings:{tournament_id}")
+
+    # team profiles embed each team's standing
+    cache_service.invalidate_cache_prefix(db, f"team_profile:{tournament_id}:")

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,7 @@ def get_tournament(db: Session, tournament_id: int) -> Tournament:
 
 # return all tournaments which will need refreshing within the margin
 def get_refreshable_tournaments(db: Session, margin_days: int) -> list[Tournament]:
-    today = date.today()
+    # use the UTC date so the refresh window does not depend on the server time zone
+    today = datetime.now(UTC).date()
 
     return tournaments_repo.get_refreshable_tournaments(db, today=today, margin_days=margin_days)

@@ -108,6 +108,9 @@ def update_matches(db: Session, tournament_id: int, data: list[MatchRefreshRow])
     cache_service.invalidate_cache(db, f"matches:{tournament_id}")
     cache_service.invalidate_cache(db, f"bracket:{tournament_id}")
 
+    # team match lists are built from the same rows
+    cache_service.invalidate_cache_prefix(db, f"team_matches:{tournament_id}:")
+
 
 def get_live_matches(db: Session) -> list[Match]:
     now = datetime.now(UTC)

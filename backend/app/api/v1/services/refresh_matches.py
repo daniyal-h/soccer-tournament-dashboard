@@ -3,9 +3,8 @@ from datetime import datetime
 from sqlalchemy.orm import Session
 
 from app.api.v1.clients.football_api import football_get
-from app.api.v1.repositories import refresh_jobs as refresh_jobs_repo
 from app.api.v1.services import matches as matches_service
-from app.api.v1.services import tournaments as tournaments_service
+from app.api.v1.services import refresh_runner
 from app.constants.external_apis import (
     API_FOOTBALL_FIXTURES_ENDPOINT,
     CANCELLED_STATUS_SHORT_CODES,
@@ -16,8 +15,8 @@ from app.constants.external_apis import (
     SCHEDULED_STATUS_SHORT_CODES,
 )
 from app.models.enums import JobName
+from app.models.tournament import Tournament
 from app.schemas.matches import MatchRefreshRow
-from app.utils.refresh_summary import RefreshSummary
 
 
 def map_fixture_status(status: dict) -> str:
@@ -119,41 +118,16 @@ def refresh_matches(db: Session, margin_days: int = MATCHES_MARGIN_DAYS) -> dict
     Return a refresh summary.
     Track job in refresh jobs table.
     """
-    job_id = refresh_jobs_repo.create_job(db, JobName.MATCHES_REFRESH)
-    summary = RefreshSummary(resource_name="Matches")
 
-    try:
-        # entire command fails, mark job failed and crash
-        tournaments = tournaments_service.get_refreshable_tournaments(db, margin_days)
-        summary.tournaments_checked = len(tournaments)
+    def refresh_tournament(tournament: Tournament) -> int | None:
+        rows = fetch_matches_for_tournament(tournament)
 
-        # upsert new matches data into each tournament
-        # every step adds to the summary
-        for tournament in tournaments:
-            try:
-                rows = fetch_matches_for_tournament(tournament)
+        if not rows:
+            return None
 
-                if not rows:
-                    summary.mark_skipped()
-                    continue
+        matches_service.update_matches(db, tournament.id, rows)
+        return len(rows)
 
-                matches_service.update_matches(db, tournament.id, rows)
-                summary.mark_refreshed(rows_count=len(rows))
-
-            except Exception as exc:
-                summary.add_failure(
-                    tournament_id=tournament.id,
-                    external_api_id=tournament.external_api_id,
-                    season=tournament.season,
-                    reason=str(exc),
-                )
-
-        success = not summary.has_failures()
-        result = summary.to_dict()
-
-    except Exception:
-        refresh_jobs_repo.complete_job(db, job_id, success=False)
-        raise
-
-    refresh_jobs_repo.complete_job(db, job_id, success=success)
-    return result
+    return refresh_runner.run_tournament_refresh(
+        db, JobName.MATCHES_REFRESH, "Matches", margin_days, refresh_tournament
+    )

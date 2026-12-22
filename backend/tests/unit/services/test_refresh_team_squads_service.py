@@ -1,5 +1,6 @@
 from datetime import date
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -334,14 +335,12 @@ def test_refresh_team_squads_updates_rows_and_marks_job_success(mocker):
     row = SimpleNamespace(external_team_id=50, external_player_id=10)
 
     create_job = mocker.patch(
-        "app.api.v1.services.refresh_team_squads.refresh_jobs_repo.create_job",
+        "app.api.v1.services.refresh_runner.refresh_jobs_repo.create_job",
         return_value=777,
     )
-    complete_job = mocker.patch(
-        "app.api.v1.services.refresh_team_squads.refresh_jobs_repo.complete_job"
-    )
+    complete_job = mocker.patch("app.api.v1.services.refresh_runner.refresh_jobs_repo.complete_job")
     get_refreshable_tournaments = mocker.patch(
-        "app.api.v1.services.refresh_team_squads.tournaments_service.get_refreshable_tournaments",
+        "app.api.v1.services.refresh_runner.tournaments_service.get_refreshable_tournaments",
         return_value=[tournament],
     )
     fetch_team_squads = mocker.patch(
@@ -376,14 +375,12 @@ def test_refresh_team_squads_skips_tournament_with_no_rows(mocker):
     tournament = SimpleNamespace(id=123, external_api_id=1, season="2026")
 
     mocker.patch(
-        "app.api.v1.services.refresh_team_squads.refresh_jobs_repo.create_job",
+        "app.api.v1.services.refresh_runner.refresh_jobs_repo.create_job",
         return_value=777,
     )
-    complete_job = mocker.patch(
-        "app.api.v1.services.refresh_team_squads.refresh_jobs_repo.complete_job"
-    )
+    complete_job = mocker.patch("app.api.v1.services.refresh_runner.refresh_jobs_repo.complete_job")
     mocker.patch(
-        "app.api.v1.services.refresh_team_squads.tournaments_service.get_refreshable_tournaments",
+        "app.api.v1.services.refresh_runner.tournaments_service.get_refreshable_tournaments",
         return_value=[tournament],
     )
     mocker.patch(
@@ -407,20 +404,18 @@ def test_refresh_team_squads_skips_tournament_with_no_rows(mocker):
 
 
 def test_refresh_team_squads_records_tournament_failure_and_completes_failed_job(mocker):
-    db = object()
+    db = Mock()
     good_tournament = SimpleNamespace(id=1, external_api_id=10, season="2026")
     bad_tournament = SimpleNamespace(id=2, external_api_id=20, season="2027")
     row = SimpleNamespace(external_team_id=50, external_player_id=10)
 
     mocker.patch(
-        "app.api.v1.services.refresh_team_squads.refresh_jobs_repo.create_job",
+        "app.api.v1.services.refresh_runner.refresh_jobs_repo.create_job",
         return_value=777,
     )
-    complete_job = mocker.patch(
-        "app.api.v1.services.refresh_team_squads.refresh_jobs_repo.complete_job"
-    )
+    complete_job = mocker.patch("app.api.v1.services.refresh_runner.refresh_jobs_repo.complete_job")
     mocker.patch(
-        "app.api.v1.services.refresh_team_squads.tournaments_service.get_refreshable_tournaments",
+        "app.api.v1.services.refresh_runner.tournaments_service.get_refreshable_tournaments",
         return_value=[good_tournament, bad_tournament],
     )
     mocker.patch(
@@ -439,6 +434,8 @@ def test_refresh_team_squads_records_tournament_failure_and_completes_failed_job
         rows=[row],
     )
     complete_job.assert_called_once_with(db, 777, success=False)
+    # the failed work is discarded before the job is completed
+    db.rollback.assert_called_once_with()
 
     assert result["tournaments_checked"] == 2
     assert result["tournaments_refreshed"] == 1
@@ -454,17 +451,15 @@ def test_refresh_team_squads_records_tournament_failure_and_completes_failed_job
 
 
 def test_refresh_team_squads_completes_failed_job_and_reraises_outer_failure(mocker):
-    db = object()
+    db = Mock()
 
     mocker.patch(
-        "app.api.v1.services.refresh_team_squads.refresh_jobs_repo.create_job",
+        "app.api.v1.services.refresh_runner.refresh_jobs_repo.create_job",
         return_value=777,
     )
-    complete_job = mocker.patch(
-        "app.api.v1.services.refresh_team_squads.refresh_jobs_repo.complete_job"
-    )
+    complete_job = mocker.patch("app.api.v1.services.refresh_runner.refresh_jobs_repo.complete_job")
     mocker.patch(
-        "app.api.v1.services.refresh_team_squads.tournaments_service.get_refreshable_tournaments",
+        "app.api.v1.services.refresh_runner.tournaments_service.get_refreshable_tournaments",
         side_effect=RuntimeError("database unavailable"),
     )
 
@@ -472,6 +467,8 @@ def test_refresh_team_squads_completes_failed_job_and_reraises_outer_failure(moc
         sut.refresh_team_squads(db)
 
     complete_job.assert_called_once_with(db, 777, success=False)
+    # the failed work is discarded before the job is completed
+    db.rollback.assert_called_once_with()
 
 
 def test_refresh_team_squads_continues_after_skipped_tournament(mocker):
@@ -481,14 +478,12 @@ def test_refresh_team_squads_continues_after_skipped_tournament(mocker):
     row = SimpleNamespace(external_team_id=50, external_player_id=10)
 
     mocker.patch(
-        "app.api.v1.services.refresh_team_squads.refresh_jobs_repo.create_job",
+        "app.api.v1.services.refresh_runner.refresh_jobs_repo.create_job",
         return_value=777,
     )
-    complete_job = mocker.patch(
-        "app.api.v1.services.refresh_team_squads.refresh_jobs_repo.complete_job"
-    )
+    complete_job = mocker.patch("app.api.v1.services.refresh_runner.refresh_jobs_repo.complete_job")
     mocker.patch(
-        "app.api.v1.services.refresh_team_squads.tournaments_service.get_refreshable_tournaments",
+        "app.api.v1.services.refresh_runner.tournaments_service.get_refreshable_tournaments",
         return_value=[skipped_tournament, refreshed_tournament],
     )
     fetch_team_squads = mocker.patch(

@@ -1,8 +1,10 @@
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
 from app.api.v1.services import refresh_player_leaderboards as service
+from app.api.v1.services import refresh_runner
 from app.models.enums import JobName
 
 
@@ -573,13 +575,13 @@ def test_refresh_player_leaderboards_updates_rows_and_completes_success(mocker):
     tournament = make_tournament()
 
     create_job = mocker.patch.object(
-        service.refresh_jobs_repo,
+        refresh_runner.refresh_jobs_repo,
         "create_job",
         return_value=123,
     )
-    complete_job = mocker.patch.object(service.refresh_jobs_repo, "complete_job")
+    complete_job = mocker.patch.object(refresh_runner.refresh_jobs_repo, "complete_job")
     mocker.patch.object(
-        service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[tournament],
     )
@@ -613,10 +615,10 @@ def test_refresh_player_leaderboards_skips_empty_rows(mocker):
     db = object()
     tournament = make_tournament()
 
-    mocker.patch.object(service.refresh_jobs_repo, "create_job", return_value=123)
-    complete_job = mocker.patch.object(service.refresh_jobs_repo, "complete_job")
+    mocker.patch.object(refresh_runner.refresh_jobs_repo, "create_job", return_value=123)
+    complete_job = mocker.patch.object(refresh_runner.refresh_jobs_repo, "complete_job")
     mocker.patch.object(
-        service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[tournament],
     )
@@ -647,11 +649,11 @@ def test_refresh_player_leaderboards_continues_after_empty_tournament(mocker):
     empty_tournament = make_tournament(tournament_id=1, external_api_id=39, season="2024")
     populated_tournament = make_tournament(tournament_id=2, external_api_id=40, season="2025")
 
-    mocker.patch.object(service.refresh_jobs_repo, "create_job", return_value=123)
-    complete_job = mocker.patch.object(service.refresh_jobs_repo, "complete_job")
+    mocker.patch.object(refresh_runner.refresh_jobs_repo, "create_job", return_value=123)
+    complete_job = mocker.patch.object(refresh_runner.refresh_jobs_repo, "complete_job")
 
     get_tournaments = mocker.patch.object(
-        service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[empty_tournament, populated_tournament],
     )
@@ -670,7 +672,7 @@ def test_refresh_player_leaderboards_continues_after_empty_tournament(mocker):
 
     result = service.refresh_player_leaderboards(db)
 
-    get_tournaments.assert_called_once_with(db, margin_days=0)
+    get_tournaments.assert_called_once_with(db, 0)
     assert fetch.call_count == 2
     update.assert_called_once_with(db, populated_tournament.id, populated_rows)
     complete_job.assert_called_once_with(db, 123, success=True)
@@ -683,14 +685,14 @@ def test_refresh_player_leaderboards_continues_after_empty_tournament(mocker):
 
 
 def test_refresh_player_leaderboards_records_tournament_failure_and_preserves_job(mocker):
-    db = object()
+    db = Mock()
     good_tournament = make_tournament(tournament_id=1, external_api_id=39, season="2024")
     bad_tournament = make_tournament(tournament_id=2, external_api_id=40, season="2025")
 
-    mocker.patch.object(service.refresh_jobs_repo, "create_job", return_value=123)
-    complete_job = mocker.patch.object(service.refresh_jobs_repo, "complete_job")
+    mocker.patch.object(refresh_runner.refresh_jobs_repo, "create_job", return_value=123)
+    complete_job = mocker.patch.object(refresh_runner.refresh_jobs_repo, "complete_job")
     mocker.patch.object(
-        service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[bad_tournament, good_tournament],
     )
@@ -716,6 +718,8 @@ def test_refresh_player_leaderboards_records_tournament_failure_and_preserves_jo
 
     update.assert_called_once_with(db, good_tournament.id, good_rows)
     complete_job.assert_called_once_with(db, 123, success=False)
+    # the failed work is discarded before the job is completed
+    db.rollback.assert_called_once_with()
 
     assert result["tournaments_checked"] == 2
     assert result["tournaments_refreshed"] == 1
@@ -731,12 +735,12 @@ def test_refresh_player_leaderboards_records_tournament_failure_and_preserves_jo
 
 
 def test_refresh_player_leaderboards_marks_job_failed_when_tournament_loading_fails(mocker):
-    db = object()
+    db = Mock()
 
-    mocker.patch.object(service.refresh_jobs_repo, "create_job", return_value=123)
-    complete_job = mocker.patch.object(service.refresh_jobs_repo, "complete_job")
+    mocker.patch.object(refresh_runner.refresh_jobs_repo, "create_job", return_value=123)
+    complete_job = mocker.patch.object(refresh_runner.refresh_jobs_repo, "complete_job")
     mocker.patch.object(
-        service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         side_effect=RuntimeError("db unavailable"),
     )
@@ -750,3 +754,5 @@ def test_refresh_player_leaderboards_marks_job_failed_when_tournament_loading_fa
 
     update.assert_not_called()
     complete_job.assert_called_once_with(db, 123, success=False)
+    # the failed work is discarded before the job is completed
+    db.rollback.assert_called_once_with()

@@ -1,8 +1,10 @@
 from sqlalchemy.orm import Session
 
 from app.api.v1.repositories import cache as cache_repo
+from app.api.v1.repositories import matches as matches_repo
 from app.api.v1.repositories import players as players_repo
 from app.api.v1.repositories import team_players as team_players_repo
+from app.api.v1.services import cache as cache_service
 from app.api.v1.services import players as players_service
 from app.api.v1.services import teams as teams_service
 from app.models.players import Player
@@ -56,3 +58,10 @@ def update_team_players(
     team_players_repo.upsert_team_players(db, team_player_rows)
 
     cache_repo.invalidate_cache_prefix(db, f"team_squad:{tournament_id}:")
+
+    # leaderboards and match events embed player details (name, photo and so on),
+    # so clear them for this tournament as well
+    cache_service.invalidate_cache_prefix(db, f"player_leaderboard:{tournament_id}:")
+
+    match_ids = [match.id for match in matches_repo.get_matches_by_tournament(db, tournament_id)]
+    cache_service.invalidate_cache_keys(db, [f"match_events:{match_id}" for match_id in match_ids])

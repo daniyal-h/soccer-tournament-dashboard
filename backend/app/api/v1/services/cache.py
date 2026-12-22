@@ -25,3 +25,12 @@ def set_cache(db: Session, key: str, payload: JsonPayload, expires_at: datetime)
 
 def invalidate_cache(db: Session, key: str) -> None:
     cache_repo.invalidate_cache_entry(db, key)
+
+
+def invalidate_cache_keys(db: Session, keys: list[str]) -> None:
+    cache_repo.invalidate_cache_entries(db, keys)
+
+
+# clear every entry whose key starts with the prefix, such as team_profile:{tournament_id}:
+def invalidate_cache_prefix(db: Session, prefix: str) -> None:
+    cache_repo.invalidate_cache_prefix(db, prefix)

@@ -1438,14 +1438,14 @@ class TestRefreshTeamRankings:
         ]
 
         create_job = mocker.patch(
-            "app.api.v1.services.refresh_team_rankings.refresh_jobs_repo.create_job",
+            "app.api.v1.services.refresh_runner.refresh_jobs_repo.create_job",
             return_value=777,
         )
         complete_job = mocker.patch(
-            "app.api.v1.services.refresh_team_rankings.refresh_jobs_repo.complete_job"
+            "app.api.v1.services.refresh_runner.refresh_jobs_repo.complete_job"
         )
         get_tournaments = mocker.patch(
-            "app.api.v1.services.refresh_team_rankings.tournaments_service.get_refreshable_tournaments",
+            "app.api.v1.services.refresh_runner.tournaments_service.get_refreshable_tournaments",
             return_value=[tournament],
         )
         derive = mocker.patch(
@@ -1459,7 +1459,7 @@ class TestRefreshTeamRankings:
         result = refresh_team_rankings(db)
 
         create_job.assert_called_once_with(db, JobName.TEAM_RANKINGS_REFRESH)
-        get_tournaments.assert_called_once_with(db, margin_days=0)
+        get_tournaments.assert_called_once_with(db, 0)
         derive.assert_called_once_with(db, 123)
         update_rankings.assert_called_once_with(db, 123, ranking_rows)
         complete_job.assert_called_once_with(db, 777, success=True)
@@ -1495,14 +1495,14 @@ class TestRefreshTeamRankings:
         ]
 
         mocker.patch(
-            "app.api.v1.services.refresh_team_rankings.refresh_jobs_repo.create_job",
+            "app.api.v1.services.refresh_runner.refresh_jobs_repo.create_job",
             return_value=777,
         )
         complete_job = mocker.patch(
-            "app.api.v1.services.refresh_team_rankings.refresh_jobs_repo.complete_job"
+            "app.api.v1.services.refresh_runner.refresh_jobs_repo.complete_job"
         )
         mocker.patch(
-            "app.api.v1.services.refresh_team_rankings.tournaments_service.get_refreshable_tournaments",
+            "app.api.v1.services.refresh_runner.tournaments_service.get_refreshable_tournaments",
             return_value=[skipped, refreshed],
         )
         derive = mocker.patch(
@@ -1552,14 +1552,14 @@ class TestRefreshTeamRankings:
         ]
 
         mocker.patch(
-            "app.api.v1.services.refresh_team_rankings.refresh_jobs_repo.create_job",
+            "app.api.v1.services.refresh_runner.refresh_jobs_repo.create_job",
             return_value=777,
         )
         complete_job = mocker.patch(
-            "app.api.v1.services.refresh_team_rankings.refresh_jobs_repo.complete_job"
+            "app.api.v1.services.refresh_runner.refresh_jobs_repo.complete_job"
         )
         mocker.patch(
-            "app.api.v1.services.refresh_team_rankings.tournaments_service.get_refreshable_tournaments",
+            "app.api.v1.services.refresh_runner.tournaments_service.get_refreshable_tournaments",
             return_value=[bad, good],
         )
         derive = mocker.patch(
@@ -1597,14 +1597,14 @@ class TestRefreshTeamRankings:
         mocker,
     ):
         mocker.patch(
-            "app.api.v1.services.refresh_team_rankings.refresh_jobs_repo.create_job",
+            "app.api.v1.services.refresh_runner.refresh_jobs_repo.create_job",
             return_value=777,
         )
         complete_job = mocker.patch(
-            "app.api.v1.services.refresh_team_rankings.refresh_jobs_repo.complete_job"
+            "app.api.v1.services.refresh_runner.refresh_jobs_repo.complete_job"
         )
         mocker.patch(
-            "app.api.v1.services.refresh_team_rankings.tournaments_service.get_refreshable_tournaments",
+            "app.api.v1.services.refresh_runner.tournaments_service.get_refreshable_tournaments",
             side_effect=RuntimeError("database unavailable"),
         )
 

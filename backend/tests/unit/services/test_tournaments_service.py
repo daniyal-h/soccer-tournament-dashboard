@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from unittest.mock import Mock
 
 import pytest
@@ -85,13 +85,13 @@ def test_get_tournament_treats_falsy_result_as_not_found(mocker):
         tournaments_service.get_tournament(db, tournament_id=7)
 
 
-def test_get_refreshable_tournaments_passes_today_and_margin_to_repo(mocker):
+def test_get_refreshable_tournaments_passes_utc_today_and_margin_to_repo(mocker):
     db = Mock()
     today = date(2026, 6, 8)
     tournaments = [Mock()]
 
-    date_mock = mocker.patch.object(tournaments_service, "date")
-    date_mock.today.return_value = today
+    datetime_mock = mocker.patch.object(tournaments_service, "datetime")
+    datetime_mock.now.return_value = datetime(2026, 6, 8, 23, 30, tzinfo=UTC)
 
     get_refreshable_tournaments = mocker.patch.object(
         tournaments_service.tournaments_repo,
@@ -102,7 +102,7 @@ def test_get_refreshable_tournaments_passes_today_and_margin_to_repo(mocker):
     result = tournaments_service.get_refreshable_tournaments(db, margin_days=7)
 
     assert result == tournaments
-    date_mock.today.assert_called_once_with()
+    datetime_mock.now.assert_called_once_with(UTC)
     get_refreshable_tournaments.assert_called_once_with(
         db,
         today=today,

@@ -13,6 +13,10 @@ STANDINGS_MARGIN_DAYS = 1
 MATCHES_MARGIN_DAYS = 14
 TEAM_SQUADS_MARGIN_DAYS = 1
 
+# tournaments stay refreshable this many days after end_date, so a final played
+# on end_date is still picked up by the next daily refresh (see ADR 16)
+REFRESH_POST_END_GRACE_DAYS = 1
+
 # codes based on Football-API fixture status can be collapsed into 5 types used in backend
 
 LIVE_STATUS_SHORT_CODES = {

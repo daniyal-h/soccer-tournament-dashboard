@@ -1,13 +1,30 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.constants.refresh_jobs import STALE_RUNNING_JOB_AFTER
 from app.models.enums import JobName, JobStatus
 from app.models.refresh_job import RefreshJob
 
 
+# mark jobs of this name still running after older_than as failed (crashed runs)
+def expire_stale_running_jobs(db: Session, name: JobName, older_than: timedelta) -> None:
+    now = datetime.now(UTC)
+
+    db.query(RefreshJob).where(
+        RefreshJob.job_name == name,
+        RefreshJob.status == JobStatus.RUNNING,
+        RefreshJob.started_at < now - older_than,
+    ).update(
+        {RefreshJob.status: JobStatus.FAILED, RefreshJob.finished_at: now},
+        synchronize_session=False,
+    )
+
+
 # create a RUNNING job and return its ID
 def create_job(db: Session, name: JobName) -> int:
+    expire_stale_running_jobs(db, name, STALE_RUNNING_JOB_AFTER)
+
     job = RefreshJob(
         job_name=name,
         status=JobStatus.RUNNING,

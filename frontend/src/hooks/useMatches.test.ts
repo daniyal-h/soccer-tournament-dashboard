@@ -5,7 +5,7 @@ import { getMatches } from '@/api/matchesApi';
 
 import type { Match, MatchGroup } from '@/types/match';
 
-import { QUERY_STALE_TIMES, queryKeys } from '@/constants/queries';
+import { AUTO_REFETCH_TIMES, QUERY_STALE_TIMES, queryKeys } from '@/constants/queries';
 
 import { useApiQuery } from './useApiQuery';
 import { useMatches } from './useMatches';
@@ -192,6 +192,55 @@ describe('useMatches', () => {
     expect(result.current.error).toBe(error);
     expect(result.current.refetch).toBe(retry);
     expect(result.current.canRetry).toBe(true);
+  });
+
+  describe('refetchInterval', () => {
+    function getRefetchInterval(data: Match[] | undefined) {
+      renderHook(() => useMatches({ tournament_id: 1 }));
+
+      const refetchInterval = mockedUseApiQuery.mock.calls[0][0].refetchInterval;
+
+      if (typeof refetchInterval !== 'function') {
+        throw new Error('Expected refetchInterval to be a function.');
+      }
+
+      return refetchInterval({ state: { data } } as Parameters<typeof refetchInterval>[0]);
+    }
+
+    it('does not poll before matches have loaded', () => {
+      expect(getRefetchInterval(undefined)).toBe(false);
+    });
+
+    it('does not poll an empty schedule', () => {
+      expect(getRefetchInterval([])).toBe(false);
+    });
+
+    it('does not poll when no match is live', () => {
+      const matches: Match[] = [
+        createMatch(1),
+        { ...createMatch(2), status: 'finished' },
+        { ...createMatch(3), status: 'postponed' },
+      ];
+
+      expect(getRefetchInterval(matches)).toBe(false);
+    });
+
+    it('polls while at least one match is live', () => {
+      const matches: Match[] = [createMatch(1), { ...createMatch(2), status: 'live' }];
+
+      expect(getRefetchInterval(matches)).toBe(AUTO_REFETCH_TIMES.matches);
+    });
+
+    it('stops polling once the live match has finished', () => {
+      const live: Match = { ...createMatch(1), status: 'live' };
+
+      expect(getRefetchInterval([live])).toBe(AUTO_REFETCH_TIMES.matches);
+
+      vi.clearAllMocks();
+      mockApiQueryResult();
+
+      expect(getRefetchInterval([{ ...live, status: 'finished' }])).toBe(false);
+    });
   });
 
   it('updates query key when tournament id changes', () => {

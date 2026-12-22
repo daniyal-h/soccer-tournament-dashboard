@@ -35,6 +35,21 @@ def make_refresh_row(
     )
 
 
+def mock_dependent_cache_invalidation(mocker, match_ids=(7, 8)):
+    """Mock the match lookup and the cache service calls for dependent caches."""
+    get_matches = mocker.patch(
+        "app.api.v1.services.team_players.matches_repo.get_matches_by_tournament",
+        return_value=[SimpleNamespace(id=match_id) for match_id in match_ids],
+    )
+    invalidate_prefix = mocker.patch(
+        "app.api.v1.services.team_players.cache_service.invalidate_cache_prefix"
+    )
+    invalidate_keys = mocker.patch(
+        "app.api.v1.services.team_players.cache_service.invalidate_cache_keys"
+    )
+    return get_matches, invalidate_prefix, invalidate_keys
+
+
 def test_update_team_players_upserts_players_team_players_and_invalidates_cache(mocker):
     db = object()
 
@@ -78,6 +93,7 @@ def test_update_team_players_upserts_players_team_players_and_invalidates_cache(
     invalidate_cache = mocker.patch(
         "app.api.v1.services.team_players.cache_repo.invalidate_cache_prefix"
     )
+    get_matches, invalidate_prefix, invalidate_keys = mock_dependent_cache_invalidation(mocker)
 
     sut.update_team_players(db, tournament_id=55, rows=rows)
 
@@ -132,6 +148,11 @@ def test_update_team_players_upserts_players_team_players_and_invalidates_cache(
 
     invalidate_cache.assert_called_once_with(db, "team_squad:55:")
 
+    # player details are embedded in leaderboards and match events (FR-2)
+    invalidate_prefix.assert_called_once_with(db, "player_leaderboard:55:")
+    get_matches.assert_called_once_with(db, 55)
+    invalidate_keys.assert_called_once_with(db, ["match_events:7", "match_events:8"])
+
 
 def test_update_team_players_preserves_nullable_registration_fields(mocker):
     db = object()
@@ -159,6 +180,7 @@ def test_update_team_players_preserves_nullable_registration_fields(mocker):
         "app.api.v1.services.team_players.team_players_repo.upsert_team_players"
     )
     mocker.patch("app.api.v1.services.team_players.cache_repo.invalidate_cache_prefix")
+    mock_dependent_cache_invalidation(mocker)
 
     sut.update_team_players(db, tournament_id=55, rows=rows)
 
@@ -187,6 +209,7 @@ def test_update_team_players_handles_empty_rows_without_lookup_but_still_invalid
     invalidate_cache = mocker.patch(
         "app.api.v1.services.team_players.cache_repo.invalidate_cache_prefix"
     )
+    mock_dependent_cache_invalidation(mocker, match_ids=())
 
     sut.update_team_players(db, tournament_id=55, rows=[])
 
@@ -271,8 +294,11 @@ def test_update_team_players_does_not_invalidate_cache_if_team_player_upsert_fai
     invalidate_cache = mocker.patch(
         "app.api.v1.services.team_players.cache_repo.invalidate_cache_prefix"
     )
+    _, invalidate_prefix, invalidate_keys = mock_dependent_cache_invalidation(mocker)
 
     with pytest.raises(RuntimeError, match="upsert failed"):
         sut.update_team_players(db, tournament_id=55, rows=rows)
 
     invalidate_cache.assert_not_called()
+    invalidate_prefix.assert_not_called()
+    invalidate_keys.assert_not_called()

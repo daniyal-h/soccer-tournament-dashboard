@@ -32,17 +32,17 @@ The approval, testing and documentation rules in [CLAUDE.md](../../CLAUDE.md) ap
 
 | Priority | ID         | Item                                                      | Status      | Theme | Issue |
 | -------- | ---------- | --------------------------------------------------------- | ----------- | ----- | ----- |
-| High     | FR-1, FR-3 | Final rankings and the refresh window                     | Investigate | 1     | —     |
+| High     | FR-1, FR-3 | Final rankings and the refresh window                     | Implemented | 1     | #187  |
 | High     | D-1        | CI type check covers no files                             | Resolved    | 2     | #184  |
 | High     | CD-1       | CD reports success without verifying the deploy           | Resolved    | 2     | #184  |
 | High     | D-2        | Rate-limit client IP and admin token comparison           | Resolved    | 3     | #186  |
-| Medium   | D-4        | Team caches not invalidated on refresh                    | Confirmed   | 1     | —     |
-| Medium   | D-5        | Refresh rollback, overlap and stuck jobs                  | Investigate | 1     | —     |
-| Medium   | FR-4       | Schedule page does not poll during live matches           | Confirmed   | 1     | —     |
+| Medium   | D-4        | Team caches not invalidated on refresh                    | Implemented | 1     | #187  |
+| Medium   | D-5        | Refresh rollback, overlap and stuck jobs                  | Implemented | 1     | #187  |
+| Medium   | FR-4       | Schedule page does not poll during live matches           | Implemented | 1     | #187  |
 | Medium   | BL-1       | README `SENTRY_DSN` sample stops the backend starting     | Resolved    | 4     | —     |
 | Medium   | D-6        | Compose does not apply migrations                         | Improvement | 4     | —     |
 | Medium   | D-8        | Integration tests never exercise migrations               | Improvement | 4     | —     |
-| Low      | FR-2       | Squad refresh leaves player details stale in other caches | Investigate | 1     | —     |
+| Low      | FR-2       | Squad refresh leaves player details stale in other caches | Implemented | 1     | #187  |
 | Low      | D-15       | Local `format:check` fails on CRLF files                  | Resolved    | 2     | #184  |
 | Low      | F-2        | ESLint scans the local coverage report                    | Resolved    | 2     | #184  |
 | Low      | D-10       | Toolchain and version alignment                           | Resolved    | 2     | #184  |
@@ -61,7 +61,7 @@ The approval, testing and documentation rules in [CLAUDE.md](../../CLAUDE.md) ap
 
 Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invalidation code, so consider them together.
 
-### FR-1 and FR-3: Final rankings and the refresh window (High, Investigate)
+### FR-1 and FR-3: Final rankings and the refresh window (High, Implemented)
 
 **Evidence:** audit [FR-1](onboarding-audit.md#fr-1-final-team-rankings-may-never-be-assigned-after-a-tournament-ends) and [FR-3](onboarding-audit.md#fr-3-margin_days-documentation-does-not-match-the-refresh-window). FR-1 is a suspected defect. FR-3, the `margin_days` documentation mismatch, is confirmed.
 
@@ -74,12 +74,32 @@ Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invali
 
 **Acceptance criteria:**
 
-- [ ] The investigation outcome is recorded, including if no defect is found.
-- [ ] If confirmed, a final finishing on `end_date` gets its ranks from the next daily run, covered by an integration test with a controlled date.
-- [ ] Tournaments well past their end date are still skipped, so API quota use stays bounded.
-- [ ] `docs/api/v1.md` describes the real window before and after the tournament.
+- [x] The investigation outcome is recorded, including if no defect is found.
+- [x] If confirmed, a final finishing on `end_date` gets its ranks from the next daily run, covered by an integration test with a controlled date.
+- [x] Tournaments well past their end date are still skipped, so API quota use stays bounded.
+- [x] `docs/api/v1.md` describes the real window before and after the tournament.
 
-### D-4: Team caches not invalidated on refresh (Medium, Confirmed)
+**Investigation (#187, 2026-12-22):**
+
+- The maintainer gave the cron-job.org run times: player leaderboards at 00:30 CDT and team rankings at 00:45 CDT (05:30 and 05:45 UTC). Both stopped after the 2026 World Cup.
+- The final kicked off at 19:00 UTC on 2026-07-19, its `end_date`. The 07-19 runs came before kickoff. On 07-20 the UTC date was past `end_date`, so `get_refreshable_tournaments` dropped the tournament. By the code, the refresh could not assign the final ranks or fetch the final's statistics.
+- The maintainer recalls the winner being shown correctly. A read-only query of production, run by the maintainer on 2026-12-22, shows the ranks did not come from the refresh:
+  - Every rankings and leaderboards run from 07-18 to 07-21 succeeded. The runs on 07-18 and 07-19, while the tournament was in the window, took 4 to 9 seconds. The runs on 07-20 (05:30 and 05:45 UTC) and the off-schedule runs on 07-21 (06:41 UTC) took about 0.5 seconds, consistent with no tournament selected. `refresh_jobs` does not record which tournaments a run covered, so the durations are the evidence.
+  - No rankings run started between the final (19:00 UTC on 07-19) and 07-20 05:45 UTC, the first run outside the window.
+  - The final's match row was last updated at 07:06 UTC on 2026-07-21, after every refresh run and when matches were no longer refreshable. This matches the archived seed data added in #178 that day being applied.
+  - All 48 teams now have final ranks (Spain 1, Argentina 2), which can only have come from the seed (`world-cup-2026/08-tournament-team-ranks.sql`).
+- The final's player statistics were likewise never fetched by the leaderboards refresh; any final statistics in production came from the #178 seed data.
+- An integration test with the World Cup dates and a 05:45 UTC clock reproduced the defect: the tournament was skipped.
+
+**Implementation (#187, 2026-12-22):**
+
+- Every tournament-based refresh includes a tournament until 1 day after `end_date` (`REFRESH_POST_END_GRACE_DAYS`), using the UTC date. `margin_days` still applies only before `start_date`. See [ADR 16](../decisions.md#16-refresh-window-and-failure-isolation).
+- Integration tests with a controlled date: the rankings refresh assigns final ranks the day after `end_date`, leaderboards fetch only the tournament that ended the day before, and a tournament two days past its end is skipped. With the grace set to 0, these tests fail.
+- `docs/api/v1.md` and `backend/README.md` describe the window.
+
+Verified locally. Resolved once CI passes on the pull request.
+
+### D-4: Team caches not invalidated on refresh (Medium, Implemented)
 
 **Evidence:** `services/standings.py:130` clears only `standings:`, and `services/matches.py:108-109` clears only `matches:` and `bracket:`. Nothing clears `team_profile:` (built from standings) or `team_matches:` (built from matches), which contradicts the cache rule in CLAUDE.md. Staleness lasts until the TTL, 15 minutes during an active tournament.
 
@@ -87,11 +107,13 @@ Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invali
 
 **Acceptance criteria:**
 
-- [ ] After a standings refresh, the next team profile read returns the new standings. The same holds for team matches after a matches refresh.
-- [ ] Other tournaments' entries are untouched, and a failed write clears nothing.
-- [ ] Integration tests cover each case.
+- [x] After a standings refresh, the next team profile read returns the new standings. The same holds for team matches after a matches refresh.
+- [x] Other tournaments' entries are untouched, and a failed write clears nothing.
+- [x] Integration tests cover each case.
 
-### D-5: Refresh rollback, overlap and stuck jobs (Medium, Investigate)
+**Implementation (#187, 2026-12-22):** `update_standings` also clears `team_profile:{tournament_id}:`, and `update_matches` also clears `team_matches:{tournament_id}:`, through a new `invalidate_cache_prefix` wrapper in the cache service. Both run after the write commits. The cases are covered in `tests/integration/test_dependent_cache_invalidation.py`, which fails against the old services. Verified locally. Resolved once CI passes on the pull request.
+
+### D-5: Refresh rollback, overlap and stuck jobs (Medium, Implemented)
 
 **Evidence:**
 
@@ -104,12 +126,24 @@ Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invali
 
 **Acceptance criteria:**
 
-- [ ] A test shows that one tournament's database error leaves later tournaments refreshed and the job finalized.
-- [ ] A crashed run does not leave a permanent `running` job as the latest state.
-- [ ] A decision on overlapping runs is recorded, with a test if a guard is added.
-- [ ] The two smaller mismatches are fixed or explicitly accepted. Changing the summary field updates `docs/api/v1.md`.
+- [x] A test shows that one tournament's database error leaves later tournaments refreshed and the job finalized.
+- [x] A crashed run does not leave a permanent `running` job as the latest state.
+- [x] A decision on overlapping runs is recorded, with a test if a guard is added.
+- [x] The two smaller mismatches are fixed or explicitly accepted. Changing the summary field updates `docs/api/v1.md`.
 
-### FR-4: Schedule page does not poll during live matches (Medium, Confirmed)
+**Investigation (#187, 2026-12-22):** an integration test made one tournament's standings break the `(tournament_id, team_id)` unique index. Every later database call in the run then failed with `PendingRollbackError`, including marking the job failed. The refresh raised (the endpoint returns 500) and the job stayed `running`. The defect is confirmed.
+
+**Implementation (#187, 2026-12-22):**
+
+- All six refresh services roll back after a failed tournament or match, and before marking a failed job. The five tournament refreshes share this loop through `run_tournament_refresh` (`services/refresh_runner.py`), which was extracted after SonarCloud flagged the loop as duplicated new code on PR #197. Match events keeps its own loop, which iterates over matches. `tests/integration/test_refresh_failure_isolation.py` covers the reproduction, and `tests/unit/services/test_refresh_rollback.py` covers every service. Both fail without the change.
+- Starting a job marks jobs of the same name `running` for over 30 minutes as `failed` (`STALE_RUNNING_JOB_AFTER`), covered in `test_refresh_jobs_repo.py`. A crashed run can still stay `running` until the next run of that job starts.
+- No lock against overlapping runs. The reasons are in [ADR 16](../decisions.md#16-refresh-window-and-failure-isolation).
+- `RefreshFailure.season` is typed `str | None`. The match events summary keeps `tournaments_checked`, which counts matches; this is documented in `docs/api/v1.md` and the field is unchanged.
+- The integration test session now uses `join_transaction_mode="create_savepoint"`, so a rollback keeps a test's seeded data. All integration tests pass with it.
+
+Verified locally. Resolved once CI passes on the pull request.
+
+### FR-4: Schedule page does not poll during live matches (Medium, Implemented)
 
 **Evidence:** audit [FR-4](onboarding-audit.md#fr-4-schedule-page-does-not-poll-during-live-matches). The mismatch is confirmed; whether the code or the documentation should change is a maintainer decision.
 
@@ -117,10 +151,12 @@ Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invali
 
 **Acceptance criteria:**
 
-- [ ] If implemented, the page polls only while a live match exists and stops afterwards, covered by Vitest tests.
-- [ ] The README and user story match the behaviour either way.
+- [x] If implemented, the page polls only while a live match exists and stops afterwards, covered by Vitest tests.
+- [x] The README and user story match the behaviour either way.
 
-### FR-2: Player details stale in other caches (Low, Investigate)
+**Implementation (#187, 2026-12-22):** the maintainer chose polling. `useMatches` refetches every 60 seconds (`AUTO_REFETCH_TIMES.matches`) while any match is live, following `useMatch.ts`. Five tests in `useMatches.test.ts` fail without the change. The README and user story already described this behaviour and are unchanged. Matches refresh every 5 minutes on the server, so most polls are served from the backend cache. Verified locally. Resolved once CI passes on the pull request.
+
+### FR-2: Player details stale in other caches (Low, Implemented)
 
 **Evidence:** audit [FR-2](onboarding-audit.md#fr-2-squad-refresh-updates-players-without-clearing-other-caches-that-contain-them).
 
@@ -128,7 +164,13 @@ Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invali
 
 **Acceptance criteria:**
 
-- [ ] The decision is recorded. If caches are cleared, integration tests cover leaderboards and match events. If the TTL is accepted, the exception is documented.
+- [x] The decision is recorded. If caches are cleared, integration tests cover leaderboards and match events. If the TTL is accepted, the exception is documented.
+
+**Implementation (#187, 2026-12-22):** the maintainer chose to clear the caches. How often player details change was not measured. `update_team_players` also clears `player_leaderboard:{tournament_id}:` and the `match_events:{match_id}` entries of the tournament's matches, using a new multi-key delete. The integration tests check that the tournament's entries are cleared and that another tournament's leaderboard and other matches' events are kept.
+
+**Limitation:** a player can appear in more than one tournament. Leaderboards and match events of *other* tournaments that show the same player keep their TTL. This was accepted because a squad refresh only covers active tournaments.
+
+Verified locally. Resolved once CI passes on the pull request.
 
 ## Theme 2: CI and Tooling
 

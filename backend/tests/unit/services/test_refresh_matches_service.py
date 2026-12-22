@@ -4,6 +4,7 @@ from unittest.mock import Mock
 import pytest
 
 from app.api.v1.services import refresh_matches as refresh_matches_service
+from app.api.v1.services import refresh_runner
 from app.constants.external_apis import API_FOOTBALL_FIXTURES_ENDPOINT
 from app.models.enums import JobName
 from app.models.tournament import Tournament
@@ -28,12 +29,12 @@ def make_tournament(
 
 def mock_refresh_job_lifecycle(mocker, job_id: int = 123):
     create_job = mocker.patch.object(
-        refresh_matches_service.refresh_jobs_repo,
+        refresh_runner.refresh_jobs_repo,
         "create_job",
         return_value=job_id,
     )
     complete_job = mocker.patch.object(
-        refresh_matches_service.refresh_jobs_repo,
+        refresh_runner.refresh_jobs_repo,
         "complete_job",
     )
 
@@ -326,7 +327,7 @@ def test_refresh_matches_updates_each_tournament_and_returns_success_summary(moc
     rows_b = [Mock()]
 
     get_refreshable_tournaments = mocker.patch.object(
-        refresh_matches_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[tournament_a, tournament_b],
     )
@@ -368,7 +369,7 @@ def test_refresh_matches_skips_tournament_when_api_returns_no_rows(mocker):
     tournament = make_tournament()
 
     mocker.patch.object(
-        refresh_matches_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[tournament],
     )
@@ -404,7 +405,7 @@ def test_refresh_matches_continues_after_skipped_tournament(mocker):
     tournament_b = make_tournament(tournament_id=2)
 
     mocker.patch.object(
-        refresh_matches_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[tournament_a, tournament_b],
     )
@@ -438,7 +439,7 @@ def test_refresh_matches_records_fetch_failure_and_continues_with_next_tournamen
     successful_rows = [Mock(), Mock(), Mock()]
 
     mocker.patch.object(
-        refresh_matches_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[failing_tournament, successful_tournament],
     )
@@ -484,7 +485,7 @@ def test_refresh_matches_records_update_failure_and_does_not_mark_refreshed(mock
     rows = [Mock(), Mock()]
 
     mocker.patch.object(
-        refresh_matches_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[tournament],
     )
@@ -525,7 +526,7 @@ def test_refresh_matches_returns_empty_summary_when_no_tournaments_are_refreshab
     create_job, complete_job = mock_refresh_job_lifecycle(mocker)
 
     mocker.patch.object(
-        refresh_matches_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         return_value=[],
     )
@@ -558,7 +559,7 @@ def test_refresh_matches_marks_job_failed_and_reraises_when_command_fails(mocker
     create_job, complete_job = mock_refresh_job_lifecycle(mocker, job_id=456)
 
     mocker.patch.object(
-        refresh_matches_service.tournaments_service,
+        refresh_runner.tournaments_service,
         "get_refreshable_tournaments",
         side_effect=RuntimeError("tournament lookup failed"),
     )

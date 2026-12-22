@@ -2,6 +2,7 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.constants.external_apis import REFRESH_POST_END_GRACE_DAYS
 from app.models.tournament import Tournament
 
 
@@ -21,6 +22,7 @@ def get_refreshable_tournaments(
     return (
         db.query(Tournament)
         .where(Tournament.start_date <= today + timedelta(days=margin_days))  # today within margin
-        .where(Tournament.end_date >= today)  # hasn't ended yet
+        # still running, or ended within the post-end grace period
+        .where(Tournament.end_date >= today - timedelta(days=REFRESH_POST_END_GRACE_DAYS))
         .all()
     )

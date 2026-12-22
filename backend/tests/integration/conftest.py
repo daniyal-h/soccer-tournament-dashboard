@@ -27,7 +27,10 @@ def db_engine(db_container):
 def db_session(db_engine):
     connection = db_engine.connect()
     transaction = connection.begin()
-    session = sessionmaker(bind=connection)()
+    # commit and rollback in the code under test use a savepoint, so a rollback
+    # after a failed write keeps the test's seeded data and the outer rollback
+    # still discards everything
+    session = sessionmaker(bind=connection, join_transaction_mode="create_savepoint")()
     yield session
     session.close()
     transaction.rollback()
