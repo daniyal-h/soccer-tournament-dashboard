@@ -740,3 +740,74 @@ def test_update_standings_invalidates_cache(mocker):
     standings_service.update_standings(db, tournament_id=1, data=data)
 
     mock_invalidate.assert_called_once_with(db, "standings:1")
+
+
+def test_update_standings_invalidates_team_profile_caches_for_tournament(mocker):
+    db = Mock()
+
+    mocker.patch(
+        "app.api.v1.services.standings.teams_service.get_team_id_from_external_id",
+        return_value=10,
+    )
+    mocker.patch("app.api.v1.services.standings.standings_repo.update_standings_in_tournament")
+    mocker.patch("app.api.v1.services.standings.cache_service.invalidate_cache")
+    invalidate_prefix = mocker.patch(
+        "app.api.v1.services.standings.cache_service.invalidate_cache_prefix",
+    )
+
+    from app.schemas.standings import StandingRefreshRow
+
+    data = [
+        StandingRefreshRow(
+            external_team_id=99,
+            group="A",
+            position=1,
+            points=9,
+            wins=3,
+            draws=0,
+            losses=0,
+            goals_for=5,
+            goals_against=1,
+        )
+    ]
+
+    standings_service.update_standings(db, tournament_id=1, data=data)
+
+    invalidate_prefix.assert_called_once_with(db, "team_profile:1:")
+
+
+def test_update_standings_does_not_invalidate_team_profiles_if_write_fails(mocker):
+    db = Mock()
+
+    mocker.patch(
+        "app.api.v1.services.standings.teams_service.get_team_id_from_external_id",
+        return_value=10,
+    )
+    mocker.patch(
+        "app.api.v1.services.standings.standings_repo.update_standings_in_tournament",
+        side_effect=RuntimeError("write failed"),
+    )
+    invalidate_prefix = mocker.patch(
+        "app.api.v1.services.standings.cache_service.invalidate_cache_prefix",
+    )
+
+    from app.schemas.standings import StandingRefreshRow
+
+    data = [
+        StandingRefreshRow(
+            external_team_id=99,
+            group="A",
+            position=1,
+            points=9,
+            wins=3,
+            draws=0,
+            losses=0,
+            goals_for=5,
+            goals_against=1,
+        )
+    ]
+
+    with pytest.raises(RuntimeError, match="write failed"):
+        standings_service.update_standings(db, tournament_id=1, data=data)
+
+    invalidate_prefix.assert_not_called()

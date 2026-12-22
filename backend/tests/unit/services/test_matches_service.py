@@ -882,3 +882,55 @@ def test_update_matches_invalidates_bracket_cache_after_successful_upsert(mocker
     invalidate_cache.assert_any_call(db, "matches:7")
     invalidate_cache.assert_any_call(db, "bracket:7")
     assert invalidate_cache.call_count == 2
+
+
+def test_update_matches_invalidates_team_matches_caches_after_successful_upsert(mocker):
+    db = Mock()
+
+    mocker.patch.object(
+        matches_service.teams_service,
+        "get_team_id_from_external_id",
+        side_effect=[101, 202],
+    )
+    mocker.patch.object(
+        matches_service.tournament_teams_service,
+        "get_team_group",
+        side_effect=["A", "A"],
+    )
+    mocker.patch.object(matches_service.matches_repo, "upsert_matches_in_tournament")
+    mocker.patch.object(matches_service.cache_service, "invalidate_cache")
+    invalidate_prefix = mocker.patch.object(
+        matches_service.cache_service, "invalidate_cache_prefix"
+    )
+
+    matches_service.update_matches(db, 7, [make_row()])
+
+    invalidate_prefix.assert_called_once_with(db, "team_matches:7:")
+
+
+def test_update_matches_does_not_invalidate_team_matches_if_upsert_fails(mocker):
+    db = Mock()
+
+    mocker.patch.object(
+        matches_service.teams_service,
+        "get_team_id_from_external_id",
+        side_effect=[101, 202],
+    )
+    mocker.patch.object(
+        matches_service.tournament_teams_service,
+        "get_team_group",
+        side_effect=["A", "A"],
+    )
+    mocker.patch.object(
+        matches_service.matches_repo,
+        "upsert_matches_in_tournament",
+        side_effect=RuntimeError("upsert failed"),
+    )
+    invalidate_prefix = mocker.patch.object(
+        matches_service.cache_service, "invalidate_cache_prefix"
+    )
+
+    with pytest.raises(RuntimeError, match="upsert failed"):
+        matches_service.update_matches(db, 7, [make_row()])
+
+    invalidate_prefix.assert_not_called()

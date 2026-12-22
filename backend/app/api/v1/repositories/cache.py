@@ -40,6 +40,14 @@ def invalidate_cache_entry(db: Session, key: str) -> None:
     db.commit()
 
 
+def invalidate_cache_entries(db: Session, keys: list[str]) -> None:
+    if not keys:
+        return
+
+    db.query(CacheEntry).where(CacheEntry.cache_key.in_(keys)).delete(synchronize_session=False)
+    db.commit()
+
+
 # a recursive invalidation for things like team_squad:{tournament_id}:{team_id}
 def invalidate_cache_prefix(db: Session, prefix: str) -> None:
     db.query(CacheEntry).where(CacheEntry.cache_key.like(f"{prefix}%")).delete(

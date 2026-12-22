@@ -232,3 +232,24 @@ def test_invalidate_cache_prefix_commits_delete(db_session):
     result = cache_repo.get_cache_entry(db_session, "team_squad:1:10")
 
     assert result is None
+
+
+def test_invalidate_cache_entries_deletes_only_listed_keys(db_session):
+    expires_at = datetime.now(UTC) + timedelta(minutes=5)
+
+    for key in ["match_events:1", "match_events:2", "match_events:3"]:
+        cache_repo.set_cache_entry(db_session, key, json.dumps([]), expires_at)
+
+    cache_repo.invalidate_cache_entries(db_session, ["match_events:1", "match_events:2"])
+
+    remaining = {row.cache_key for row in db_session.query(CacheEntry).all()}
+    assert remaining == {"match_events:3"}
+
+
+def test_invalidate_cache_entries_does_nothing_for_empty_list(db_session):
+    expires_at = datetime.now(UTC) + timedelta(minutes=5)
+    cache_repo.set_cache_entry(db_session, "match_events:1", json.dumps([]), expires_at)
+
+    cache_repo.invalidate_cache_entries(db_session, [])
+
+    assert cache_repo.get_cache_entry(db_session, "match_events:1") is not None

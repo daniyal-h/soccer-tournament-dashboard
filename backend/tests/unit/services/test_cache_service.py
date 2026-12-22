@@ -119,3 +119,21 @@ def test_invalidate_cache_calls_repo(mocker):
     cache_service.invalidate_cache(db, "standings:1")
 
     mock_invalidate.assert_called_once_with(db, "standings:1")
+
+
+def test_invalidate_cache_keys_calls_repo(mocker):
+    db = Mock()
+    mock_invalidate = mocker.patch("app.api.v1.services.cache.cache_repo.invalidate_cache_entries")
+
+    cache_service.invalidate_cache_keys(db, ["match_events:1", "match_events:2"])
+
+    mock_invalidate.assert_called_once_with(db, ["match_events:1", "match_events:2"])
+
+
+def test_invalidate_cache_prefix_calls_repo(mocker):
+    db = Mock()
+    mock_invalidate = mocker.patch("app.api.v1.services.cache.cache_repo.invalidate_cache_prefix")
+
+    cache_service.invalidate_cache_prefix(db, "team_profile:1:")
+
+    mock_invalidate.assert_called_once_with(db, "team_profile:1:")
