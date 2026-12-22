@@ -2,7 +2,7 @@ import { getMatches } from '@/api/matchesApi';
 
 import type { MatchesOptions } from '@/types/match';
 
-import { QUERY_STALE_TIMES, queryKeys } from '@/constants/queries';
+import { AUTO_REFETCH_TIMES, QUERY_STALE_TIMES, queryKeys } from '@/constants/queries';
 
 import { useApiQuery } from './useApiQuery';
 
@@ -13,6 +13,15 @@ export function useMatches({ tournament_id }: MatchesOptions) {
     queryKey: queryKeys.matches.all(tournament_id),
     queryFn: () => getMatches({ tournament_id }),
     staleTime: QUERY_STALE_TIMES.matches,
+
+    // poll only while at least one match is live, and stop once none are
+    refetchInterval: (query) => {
+      const matches = query.state.data;
+      const hasLiveMatch = matches?.some((match) => match.status === 'live') ?? false;
+
+      return hasLiveMatch ? AUTO_REFETCH_TIMES.matches : false;
+    },
+
     errorMessages: {
       notFound: 'No matches were found.',
       generic: 'Failed to load matches.',
