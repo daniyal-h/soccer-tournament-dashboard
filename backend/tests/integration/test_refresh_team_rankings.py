@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -488,3 +488,53 @@ def test_refresh_team_rankings_returns_summary_shape(db_session, seeded_tourname
     assert "tournaments_skipped" in result
     assert "tournaments_checked" in result
     assert result["tournaments_checked"] == 1
+
+
+def set_tournament_dates_and_now(mocker, db_session, tournament, now: datetime) -> None:
+    # match the World Cup 2026 dates and control the refresh service's clock
+    from app.api.v1.services import tournaments as tournaments_service
+
+    tournament.start_date = date(2026, 6, 11)
+    tournament.end_date = date(2026, 7, 19)
+    db_session.flush()
+
+    datetime_mock = mocker.patch.object(tournaments_service, "datetime")
+    datetime_mock.now.return_value = now
+
+
+def test_refresh_team_rankings_assigns_ranks_on_day_after_end_date(
+    mocker, db_session, seeded_tournament
+):
+    # FR-1: the final finishes on end_date and the daily job first runs the next day
+    from app.api.v1.services.refresh_team_rankings import refresh_team_rankings
+
+    seed_matches(db_session, complete_tournament_matches())
+    set_tournament_dates_and_now(
+        mocker, db_session, seeded_tournament, datetime(2026, 7, 20, 5, 45, tzinfo=UTC)
+    )
+
+    result = refresh_team_rankings(db_session)
+    by_team = get_tournament_teams_by_team_id(db_session)
+
+    assert result["tournaments_checked"] == 1
+    assert result["tournaments_refreshed"] == 1
+    assert by_team[1].final_rank == 1
+    assert by_team[5].final_rank == 2
+    assert all(row.final_rank is not None for row in by_team.values())
+
+
+def test_refresh_team_rankings_skips_tournament_two_days_after_end_date(
+    mocker, db_session, seeded_tournament
+):
+    from app.api.v1.services.refresh_team_rankings import refresh_team_rankings
+
+    seed_matches(db_session, complete_tournament_matches())
+    set_tournament_dates_and_now(
+        mocker, db_session, seeded_tournament, datetime(2026, 7, 21, 5, 45, tzinfo=UTC)
+    )
+
+    result = refresh_team_rankings(db_session)
+    by_team = get_tournament_teams_by_team_id(db_session)
+
+    assert result["tournaments_checked"] == 0
+    assert all(row.final_rank is None for row in by_team.values())

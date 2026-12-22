@@ -338,7 +338,7 @@ app/api/v1/clients/
 
 The refresh process (general):
 
-1. Finds refreshable tournaments based on tournament dates and `margin_days` (match events instead target live and recently kicked-off matches)
+1. Finds refreshable tournaments: from `margin_days` before `start_date` until 1 day after `end_date`, in UTC (match events instead target live and recently kicked-off matches). See the [refresh window](../docs/api/v1.md#refresh-triggers)
 2. Fetches updated data from API-Football (team rankings are derived from stored knockout results instead)
 3. Converts external responses into internal schemas
 4. Calls existing update services

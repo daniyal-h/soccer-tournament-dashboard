@@ -186,3 +186,46 @@ def test_refresh_player_leaderboards_full_flow_replaces_rows_tracks_job_and_inva
     assert f"player_leaderboard:{tournament.id}:goals" not in remaining_cache_keys
     assert f"player_leaderboard:{tournament.id}:assists" not in remaining_cache_keys
     assert f"player_leaderboard:{other_tournament.id}:goals" in remaining_cache_keys
+
+
+def test_refresh_player_leaderboards_includes_day_after_end_date_and_skips_older(
+    db_session,
+    mocker,
+):
+    # leaderboards share the post-end window, so the final's statistics are fetched
+    # by the daily run the day after end_date, and older tournaments use no quota
+    from app.api.v1.services import tournaments as tournaments_service
+
+    just_ended = Tournament(
+        external_api_id=1,
+        name="World Cup",
+        season="2026",
+        logo_url=None,
+        start_date=datetime(2026, 6, 11, tzinfo=UTC).date(),
+        end_date=datetime(2026, 7, 19, tzinfo=UTC).date(),
+    )
+    ended_earlier = Tournament(
+        external_api_id=4,
+        name="Euro",
+        season="2026",
+        logo_url=None,
+        start_date=datetime(2026, 6, 1, tzinfo=UTC).date(),
+        end_date=datetime(2026, 7, 18, tzinfo=UTC).date(),
+    )
+    db_session.add_all([just_ended, ended_earlier])
+    db_session.commit()
+
+    datetime_mock = mocker.patch.object(tournaments_service, "datetime")
+    datetime_mock.now.return_value = datetime(2026, 7, 20, 5, 30, tzinfo=UTC)
+
+    football_get = mocker.patch.object(
+        refresh_service,
+        "football_get",
+        return_value={"response": []},
+    )
+
+    result = refresh_service.refresh_player_leaderboards(db_session)
+
+    assert result["tournaments_checked"] == 1
+    requested_leagues = {call.args[1]["league"] for call in football_get.call_args_list}
+    assert requested_leagues == {1}

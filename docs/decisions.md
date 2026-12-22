@@ -303,3 +303,23 @@ One IPv6 connection usually controls a whole /64, so counting each IPv6 address 
 - This relies on Render continuing to serve the backend through Cloudflare. Whether the backend can be reached without passing through Cloudflare was not verified. If Render's routing changes, re-run the forged-header check on staging.
 - Counting failed authentication attempts means anyone sending from the scheduler's address can use up the admin limit and delay a refresh. cron-job.org sends from shared addresses. This was accepted because guessing the token is now capped at 3 attempts per minute per route for each client, where before it was unlimited.
 - The admin limit runs through slowapi's internal `_check_request_limit` (pinned at 0.1.9). The admin rate-limit tests fail if an upgrade changes it.
+
+## 16. Refresh Window and Failure Isolation
+
+**Status:** Accepted (2026-12-22, #187).
+
+**Decision:** Tournament-based refreshes include a tournament until 1 day after its `end_date` (`REFRESH_POST_END_GRACE_DAYS` in `backend/app/constants/external_apis.py`), and the window is computed from the UTC date. `margin_days` applies only before `start_date`.
+
+**Alternatives considered:**
+- Stopping at `end_date` (the previous behaviour)
+- Extending the window only for team rankings and player leaderboards
+- A longer grace period, or a `margin_days` that also applies after the end
+
+**Reasoning:**
+
+The daily rankings and leaderboards jobs ran at 05:45 and 05:30 UTC. A final played on `end_date`, like the 2026 World Cup final at 19:00 UTC on 2026-07-19, finished after that day's runs, and the next day's runs no longer selected the tournament. The refresh therefore could not assign final ranks or fetch the final's statistics (FR-1 in the remediation backlog). One extra day covers a final that ends late on `end_date` for any daily run time. Applying it to every job keeps one shared rule, and it costs at most one more day of API-Football requests per tournament. Tournaments that ended earlier are still skipped, so quota use stays bounded.
+
+Using the UTC date makes the window independent of the server's time zone, consistent with the UTC kickoff times stored for matches.
+
+**Limitations:**
+- A final postponed by more than a day past `end_date` is not picked up. The tournament's `end_date` would need correcting.
