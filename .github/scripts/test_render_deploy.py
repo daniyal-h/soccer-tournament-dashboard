@@ -14,7 +14,8 @@ API_KEY = "rnd_api-secret-456"
 BACKEND = "https://backend-secret-host.example.com"
 GITHUB_TOKEN = "ghs_token-secret-789"
 DEPLOY_ID = "dep-xyz789"
-SECRETS = (HOOK_KEY, API_KEY, "backend-secret-host", GITHUB_TOKEN)
+# Never printed: credentials, the backend host, and the Render service ID
+SECRETS = (HOOK_KEY, API_KEY, "backend-secret-host", GITHUB_TOKEN, "srv-abc123")
 
 DEPLOY_ENV = {
     "EXPECTED_SHA": SHA,
@@ -734,3 +735,14 @@ def test_verify_staging_fails_on_unexpected_github_reply(reply):
 
     assert run("verify-staging", STAGING_ENV, runtime) == 1
     assert "GitHub API returned" in runtime.output
+
+
+def test_default_log_flushes_each_line(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        rd, "print", lambda *args, **kwargs: calls.append((args, kwargs)), raising=False
+    )
+
+    rd.Runtime().log("progress")
+
+    assert calls == [(("progress",), {"flush": True})]

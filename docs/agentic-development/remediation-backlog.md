@@ -33,8 +33,8 @@ The approval, testing and documentation rules in [CLAUDE.md](../../CLAUDE.md) ap
 | Priority | ID         | Item                                                      | Status      | Theme | Issue |
 | -------- | ---------- | --------------------------------------------------------- | ----------- | ----- | ----- |
 | High     | FR-1, FR-3 | Final rankings and the refresh window                     | Investigate | 1     | —     |
-| High     | D-1        | CI type check covers no files                             | Implemented | 2     | #184  |
-| High     | CD-1       | CD reports success without verifying the deploy           | Implemented | 2     | #184  |
+| High     | D-1        | CI type check covers no files                             | Resolved    | 2     | #184  |
+| High     | CD-1       | CD reports success without verifying the deploy           | Resolved    | 2     | #184  |
 | High     | D-2        | Rate-limit client IP and admin token comparison           | Investigate | 3     | —     |
 | Medium   | D-4        | Team caches not invalidated on refresh                    | Confirmed   | 1     | —     |
 | Medium   | D-5        | Refresh rollback, overlap and stuck jobs                  | Investigate | 1     | —     |
@@ -43,9 +43,9 @@ The approval, testing and documentation rules in [CLAUDE.md](../../CLAUDE.md) ap
 | Medium   | D-6        | Compose does not apply migrations                         | Improvement | 4     | —     |
 | Medium   | D-8        | Integration tests never exercise migrations               | Improvement | 4     | —     |
 | Low      | FR-2       | Squad refresh leaves player details stale in other caches | Investigate | 1     | —     |
-| Low      | D-15       | Local `format:check` fails on CRLF files                  | Implemented | 2     | #184  |
-| Low      | F-2        | ESLint scans the local coverage report                    | Implemented | 2     | #184  |
-| Low      | D-10       | Toolchain and version alignment                           | Implemented | 2     | #184  |
+| Low      | D-15       | Local `format:check` fails on CRLF files                  | Resolved    | 2     | #184  |
+| Low      | F-2        | ESLint scans the local coverage report                    | Resolved    | 2     | #184  |
+| Low      | D-10       | Toolchain and version alignment                           | Resolved    | 2     | #184  |
 | Low      | D-13       | Seeding duplicates and Windows-only seeding               | Improvement | 4     | —     |
 | Low      | D-16       | `player_leaderboards.updated_at` has no trigger           | Improvement | 4     | —     |
 | Low      | D-3        | Frontend uses the wrong rate-limit error code             | Confirmed   | 5     | —     |
@@ -140,11 +140,11 @@ Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invali
 
 **Acceptance criteria:**
 
-- [ ] The job passes on current code, and fails when a deliberate type error is added temporarily.
-- [ ] The required check on `main` still matches.
-- [ ] The CLAUDE.md note about the ineffective command is still accurate.
+- [x] The job passes on current code, and fails when a deliberate type error is added temporarily.
+- [x] The required check on `main` still matches.
+- [x] The CLAUDE.md note about the ineffective command is still accurate.
 
-**Implementation (#184, 2026-12-21):** the job runs `npx tsc -p tsconfig.app.json --noEmit && npx tsc -p tsconfig.node.json --noEmit` (244 files in `src/`, plus `vite.config.ts`). Verified locally: it passes on current code and exits 2 on a deliberate type error. Pending: the first CI run.
+**Implementation (#184, 2026-12-21):** the job runs `npx tsc -p tsconfig.app.json --noEmit && npx tsc -p tsconfig.node.json --noEmit` (244 files in `src/`, plus `vite.config.ts`). Verified locally: it passes on current code and exits 2 on a deliberate type error. Resolved: CI on PR #191 (run 50928356646) ran the new command and passed.
 
 ### CD-1: CD reports success without verifying the deploy (High, Confirmed)
 
@@ -158,7 +158,13 @@ Start with FR-1, which the maintainer prioritized. D-4 and FR-2 share the invali
 - The CI smoke test applies the migrations and requires health status `ok`.
 - See [ADR 14](../decisions.md#14-backend-deploy-verification-render-api-with-staging-verified-promotion) and the README section "Backend Deployment Verification".
 
-Verified locally with mocked HTTP only (120 tests). The smoke sequence was checked on throwaway containers: before migration, the old check passed on a `"status": "error"` body and the new check failed. **Pending live verification:** the first successful staging deployment after merge, and the first production promotion.
+Verified locally with mocked HTTP only (120 tests). The smoke sequence was checked on throwaway containers: before migration, the old check passed on a `"status": "error"` body and the new check failed. **Resolved, verified live on 2026-12-21** for merge commit `7237df9`:
+
+- Staging (CD run 50929673718): Render returned a deploy ID, the scoped key read the status, the deploy went live with the expected commit, and health reported `ok`.
+- Production (CD run 50930370201): the staging precondition found run 50929673718, and the deploy was verified the same way.
+- A production dispatch from a feature branch (run 50930308787) was rejected by the `Production` environment branch rule before any step ran.
+
+Follow-up (#184): the script now flushes each log line as it is written, so progress shows while a deploy runs, and no longer prints the Render service ID.
 
 ### D-15: Local `format:check` fails on CRLF files (Low, Confirmed)
 
@@ -168,8 +174,8 @@ Verified locally with mocked HTTP only (120 tests). The smoke sequence was check
 
 **Acceptance criteria:**
 
-- [ ] `npm run format:check` passes on a fresh Windows checkout with `core.autocrlf=true`, and still passes in CI.
-- [ ] The diff contains no unrelated renormalized files, and PowerShell scripts still run.
+- [x] `npm run format:check` passes on a fresh Windows checkout with `core.autocrlf=true`, and still passes in CI.
+- [ ] The diff contains no unrelated renormalized files (verified), and PowerShell scripts still run (parse verified; seeding not re-run).
 
 **Implementation (#184, 2026-12-21):** a root `.gitattributes` with `* text=auto eol=lf` and `*.ps1 text eol=crlf`. Verified on a fresh `core.autocrlf=true` clone:
 
@@ -178,7 +184,7 @@ Verified locally with mocked HTTP only (120 tests). The smoke sequence was check
 - `format:check` and `ruff format --check` pass
 - `seed-all.ps1` parses
 
-Existing checkouts must check out their files again (see `frontend/README.md`, "Formatting"). Pending: the first CI run.
+Existing checkouts must check out their files again (see `frontend/README.md`, "Formatting"). Resolved: format checks passed in CI on PR #191 (run 50928356646). `seed-all.ps1` was checked to parse, not re-run.
 
 ### F-2: ESLint scans the local coverage report (Low, Confirmed)
 
@@ -188,9 +194,9 @@ Existing checkouts must check out their files again (see `frontend/README.md`, "
 
 **Acceptance criteria:**
 
-- [ ] `npm run lint` reports no warnings after a local coverage run, and still lints `src/`.
+- [x] `npm run lint` reports no warnings after a local coverage run, and still lints `src/`.
 
-**Implementation (#184, 2026-12-21):** `globalIgnores(['dist', 'coverage'])`. Verified locally: there are no warnings with `coverage/` present, and a problem in a probe file under `src/` is still reported.
+**Implementation (#184, 2026-12-21):** `globalIgnores(['dist', 'coverage'])`. Verified locally: there are no warnings with `coverage/` present, and a problem in a probe file under `src/` is still reported. Resolved: "Lint frontend" passed in CI on PR #191 (run 50928356646).
 
 ### D-10: Toolchain and version alignment (Low, Improvement)
 
@@ -207,10 +213,10 @@ Existing checkouts must check out their files again (see `frontend/README.md`, "
 
 **Acceptance criteria:**
 
-- [ ] `requirements.txt` is UTF-8 and installs the same versions.
-- [ ] CI and Docker use the same Python version, and the Node version is pinned in one documented place.
-- [ ] The Sonar action uses a fixed version, and all required checks pass under their current names.
-- [ ] The frontend image installs from the lockfile.
+- [x] `requirements.txt` is UTF-8 and installs the same versions.
+- [x] CI and Docker use the same Python version, and the Node version is pinned in one documented place.
+- [x] The Sonar action uses a fixed version, and all required checks pass under their current names.
+- [x] The frontend image installs from the lockfile.
 
 **Implementation (#184, 2026-12-21), excluding `strict`, which stays a separate task:**
 
@@ -225,7 +231,7 @@ Verified locally on Node 24, from a fresh checkout:
 - lint, format check, both type checks, the 1,333 tests and the build pass
 - both Docker images build
 
-Pending: the first CI run.
+Resolved: CI on PR #191 (run 50928356646) ran on Node 24.24.0 and Python 3.13.18, built the frontend image from `node:24-alpine` with `npm ci`, and used Sonar `v5.0.0`. The Vercel preview built with `engines` 24.x.
 
 ## Theme 3: Security
 

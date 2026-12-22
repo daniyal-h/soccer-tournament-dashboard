@@ -115,7 +115,8 @@ class Runtime:
     http: HttpFunc = urllib_http
     clock: Callable[[], float] = time.monotonic
     sleep: Callable[[float], None] = time.sleep
-    log: Callable[[str], None] = print
+    # Flush each line so progress shows in the Actions log while the job runs
+    log: Callable[[str], None] = field(default=lambda line: print(line, flush=True))
 
 
 # ── Input validation ─────────────────────────────────────────────────────────
@@ -372,7 +373,7 @@ def run_deploy(env: Mapping[str, str], runtime: Runtime) -> None:
         require_env(env, "RENDER_BACKEND_URL"), "RENDER_BACKEND_URL"
     )
 
-    runtime.log(f"Triggering Render deploy of {sha[:12]} for service {service_id}")
+    runtime.log(f"Triggering Render deploy of {sha[:12]}")
     deploy_id = trigger_deploy(runtime, hook_url)
     runtime.log(f"Render accepted deploy {deploy_id}")
 
