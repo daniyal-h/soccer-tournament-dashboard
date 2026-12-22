@@ -35,7 +35,7 @@ The approval, testing and documentation rules in [CLAUDE.md](../../CLAUDE.md) ap
 | High     | FR-1, FR-3 | Final rankings and the refresh window                     | Investigate | 1     | —     |
 | High     | D-1        | CI type check covers no files                             | Resolved    | 2     | #184  |
 | High     | CD-1       | CD reports success without verifying the deploy           | Resolved    | 2     | #184  |
-| High     | D-2        | Rate-limit client IP and admin token comparison           | Implemented | 3     | #186  |
+| High     | D-2        | Rate-limit client IP and admin token comparison           | Resolved    | 3     | #186  |
 | Medium   | D-4        | Team caches not invalidated on refresh                    | Confirmed   | 1     | —     |
 | Medium   | D-5        | Refresh rollback, overlap and stuck jobs                  | Investigate | 1     | —     |
 | Medium   | FR-4       | Schedule page does not poll during live matches           | Confirmed   | 1     | —     |
@@ -235,7 +235,7 @@ Resolved: CI on PR #191 (run 50928356646) ran on Node 24.24.0 and Python 3.13.18
 
 ## Theme 3: Security
 
-### D-2: Rate-limit client IP and admin token comparison (High, Implemented)
+### D-2: Rate-limit client IP and admin token comparison (High, Resolved)
 
 **Evidence:** `middleware/rate_limit.py` keys every limit, including the 3/minute admin limit, on the first `X-Forwarded-For` value, which a client can set. `core/auth.py` compares the admin token with `!=`, which is not constant-time. Both facts are confirmed. Whether the limit can be bypassed depends on how Render's proxy sets the header.
 
@@ -244,7 +244,7 @@ Resolved: CI on PR #191 (run 50928356646) ran on Node 24.24.0 and Python 3.13.18
 **Acceptance criteria:**
 
 - [x] Render's header behaviour is recorded.
-- [ ] A forged `X-Forwarded-For` does not give a client a new rate-limit bucket, and separate clients still get separate buckets behind the proxy (verified locally; staging check pending).
+- [x] A forged `X-Forwarded-For` does not give a client a new rate-limit bucket, and separate clients still get separate buckets behind the proxy.
 - [x] Token comparison is constant-time, and valid, invalid and non-ASCII tokens are covered by unit tests.
 
 **Investigation (#186, 2026-12-22):** a temporary log on staging recorded the proxy headers for requests with forged values, from two networks:
@@ -262,7 +262,12 @@ The investigation also found that failed admin authentication was never rate-lim
 - Admin routes check their limit before the token (`enforce_route_limit`), so wrong or missing tokens count towards it.
 - A missing `Authorization` header still returns `422` (D-7).
 
-Verified locally with unit and integration tests. Resolved once the forged-header check passes on staging after the deploy.
+Verified locally with unit and integration tests. **Resolved, verified on staging on 2026-12-22** after PR #195 (`9d0eedd`) deployed to staging, using the non-production `/api/v1/rate-limit` route (5/minute):
+
+- five requests returned `200`, and a sixth with a forged `X-Forwarded-For` returned `429` with code `RATE_LIMITED` (before the fix, a forged value gave a fresh bucket)
+- a request from a second network, over a VPN, returned `200`, so separate clients still get separate buckets
+
+The temporary proxy header log (#193) was removed in #194 before the fix was deployed.
 
 ## Theme 4: Environment, Database and Migrations
 
