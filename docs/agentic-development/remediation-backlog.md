@@ -40,14 +40,14 @@ The approval, testing and documentation rules in [CLAUDE.md](../../CLAUDE.md) ap
 | Medium   | D-5        | Refresh rollback, overlap and stuck jobs                  | Implemented | 1     | #187  |
 | Medium   | FR-4       | Schedule page does not poll during live matches           | Implemented | 1     | #187  |
 | Medium   | BL-1       | README `SENTRY_DSN` sample stops the backend starting     | Resolved    | 4     | —     |
-| Medium   | D-6        | Compose does not apply migrations                         | Implemented | 4     | #188  |
-| Medium   | D-8        | Integration tests never exercise migrations               | Implemented | 4     | #188  |
+| Medium   | D-6        | Compose does not apply migrations                         | Resolved    | 4     | #188  |
+| Medium   | D-8        | Integration tests never exercise migrations               | Resolved    | 4     | #188  |
 | Low      | FR-2       | Squad refresh leaves player details stale in other caches | Implemented | 1     | #187  |
 | Low      | D-15       | Local `format:check` fails on CRLF files                  | Resolved    | 2     | #184  |
 | Low      | F-2        | ESLint scans the local coverage report                    | Resolved    | 2     | #184  |
 | Low      | D-10       | Toolchain and version alignment                           | Resolved    | 2     | #184  |
-| Low      | D-13       | Seeding duplicates and Windows-only seeding               | Implemented | 4     | #188  |
-| Low      | D-16       | `player_leaderboards.updated_at` has no trigger           | Implemented | 4     | #188  |
+| Low      | D-13       | Seeding duplicates and Windows-only seeding               | Resolved    | 4     | #188  |
+| Low      | D-16       | `player_leaderboards.updated_at` has no trigger           | Resolved    | 4     | #188  |
 | Low      | BL-2       | Two squad seed files fail, and seeding reports success    | Confirmed   | 4     | —     |
 | Low      | D-3        | Frontend uses the wrong rate-limit error code             | Confirmed   | 5     | —     |
 | Low      | D-7        | Error bodies outside the standard envelope                | Improvement | 5     | —     |
@@ -320,7 +320,7 @@ The temporary proxy header log (#193) was removed in #194 before the fix was dep
 
 **Resolution (2026-12-21):** the comment is on its own line in `README.md`, and the backend `.env.example` was updated as well. The app fails to load with the old sample's values and loads with the new ones. No README sample has a comment on the same line as a value.
 
-### D-6: Compose does not apply migrations (Medium, Implemented)
+### D-6: Compose does not apply migrations (Medium, Resolved)
 
 **Evidence:** `docker-compose.yaml:30` overrides the Dockerfile command that runs `alembic upgrade head`. The README documents a manual step instead.
 
@@ -328,12 +328,12 @@ The temporary proxy header log (#193) was removed in #194 before the fix was dep
 
 **Acceptance criteria:**
 
-- [x] If changed, `docker compose up --build` on an empty volume gives a migrated schema, an already migrated volume still starts, and the CI smoke test passes (pending CI on the pull request).
+- [x] If changed, `docker compose up --build` on an empty volume gives a migrated schema, an already migrated volume still starts, and the CI smoke test passes.
 - [x] The setup steps in the README and CLAUDE.md match.
 
-**Implementation (#188, 2026-12-22):** the maintainer chose to apply migrations at startup. The Compose backend command is `sh -c "alembic upgrade head && uvicorn ... --reload"`, and the CI smoke test's separate "Apply database migrations" step is removed; the job name is unchanged. See [ADR 17](../decisions.md#17-migrations-applied-at-startup-and-tested-on-the-production-postgresql-version). Verified locally under a separate Compose project, so the normal volume was not touched: on an empty volume the backend ran every migration to head and `/api/v1/health` reported `ok`, and after a restart it started with no migration to run and reported `ok`. Resolved once the smoke test passes in CI on the pull request.
+**Implementation (#188, 2026-12-22):** the maintainer chose to apply migrations at startup. The Compose backend command is `sh -c "alembic upgrade head && uvicorn ... --reload"`, and the CI smoke test's separate "Apply database migrations" step is removed; the job name is unchanged. See [ADR 17](../decisions.md#17-migrations-applied-at-startup-and-tested-on-the-production-postgresql-version). Verified locally under a separate Compose project, so the normal volume was not touched: on an empty volume the backend ran every migration to head and `/api/v1/health` reported `ok`, and after a restart it started with no migration to run and reported `ok`. Resolved: CI on PR #198 (run 51228464104) ran without the separate migration step, and on the job's fresh database `/api/v1/health` reported `ok` for both the database and the cache check. The cache check queries `cache_entries`, which exists only after the migrations have run.
 
-### D-8: Integration tests never exercise migrations (Medium, Implemented)
+### D-8: Integration tests never exercise migrations (Medium, Resolved)
 
 **Evidence:** `backend/tests/integration/conftest.py:21` builds the schema with `Base.metadata.create_all`, so migrations and `updated_at` triggers are untested. Tests use PostgreSQL 16 and Compose uses 18. The Neon version is unknown.
 
@@ -353,9 +353,9 @@ The temporary proxy header log (#193) was removed in #194 before the fix was dep
 - Negative checks: a model column without a migration fails the drift test, and a migration with a broken trigger statement errors 126 of the 127 integration tests.
 - Test, Compose and Neon all use PostgreSQL 18. See [ADR 17](../decisions.md#17-migrations-applied-at-startup-and-tested-on-the-production-postgresql-version), including what the drift check does not compare.
 
-Verified locally. Resolved once CI passes on the pull request.
+Verified locally. Resolved: "Backend tests" passed in CI on PR #198 (run 51228464104), running the integration tests on the migrated `postgres:18` schema.
 
-### D-13: Seeding duplicates and Windows-only seeding (Low, Implemented)
+### D-13: Seeding duplicates and Windows-only seeding (Low, Resolved)
 
 **Evidence:** `seed-all.ps1` lists the 2026 `01-teams.sql` (lines 29 and 35) and `02-tournament-teams.sql` (lines 38 and 44) twice. Both files use `ON CONFLICT`, so this appears harmless. Seeding needs PowerShell and must run from the repository root.
 
@@ -365,11 +365,11 @@ Verified locally. Resolved once CI passes on the pull request.
 
 - [x] Each file is listed once, and seeding an empty local database gives the same row counts as before.
 
-**Implementation (#188, 2026-12-22):** the second `world-cup-2026/01-teams.sql` and `02-tournament-teams.sql` entries are removed. The first are kept so the insert order, and with it the generated IDs, is unchanged. The old and new scripts each seeded an empty, migrated PostgreSQL 18 database: the row counts of all nine seeded tables and a fingerprint of the team, tournament team, player and match IDs were identical. Both runs hit the same two errors, recorded as BL-2.
+**Implementation (#188, 2026-12-22):** the second `world-cup-2026/01-teams.sql` and `02-tournament-teams.sql` entries are removed. The first are kept so the insert order, and with it the generated IDs, is unchanged. The old and new scripts each seeded an empty, migrated PostgreSQL 18 database: the row counts of all nine seeded tables and a fingerprint of the team, tournament team, player and match IDs were identical. Both runs hit the same two errors, recorded as BL-2. Resolved on the local verification above, since CI does not run the seed script. CI on PR #198 (run 51228464104) passed.
 
 No cross-platform entry point was added, since nobody has needed one. Seeding still needs PowerShell (`pwsh` on macOS and Linux) and the repository root as the working directory.
 
-### D-16: `player_leaderboards.updated_at` has no trigger (Low, Implemented)
+### D-16: `player_leaderboards.updated_at` has no trigger (Low, Resolved)
 
 **Evidence:** the table has the column, but migration `17a038169c0d` adds no `set_updated_at` trigger, unlike the tables in `9041d854c954`. A refresh replaces the rows, so there is no visible effect today.
 
@@ -379,7 +379,7 @@ No cross-platform entry point was added, since nobody has needed one. Seeding st
 
 - [x] The decision is recorded. If a migration is added, it is verified on a disposable database and `schema.md` is updated.
 
-**Implementation (#188, 2026-12-22):** the maintainer chose to add the trigger, because `09-player-leaderboards.sql` updates existing rows (`ON CONFLICT ... DO UPDATE`) and left `updated_at` stale on re-seeding. Migration `b2c4e6f8a1d3` creates `trg_player_leaderboards_updated_at` with the existing `set_updated_at()`, and its downgrade drops it. On a disposable `postgres:18` container, `upgrade head`, `downgrade -1` and `upgrade head` all succeeded, and the trigger was present, absent and present again. Both trigger tests in `test_migrations.py` fail without the migration. `schema.md` is updated. Resolved once CI passes on the pull request.
+**Implementation (#188, 2026-12-22):** the maintainer chose to add the trigger, because `09-player-leaderboards.sql` updates existing rows (`ON CONFLICT ... DO UPDATE`) and left `updated_at` stale on re-seeding. Migration `b2c4e6f8a1d3` creates `trg_player_leaderboards_updated_at` with the existing `set_updated_at()`, and its downgrade drops it. On a disposable `postgres:18` container, `upgrade head`, `downgrade -1` and `upgrade head` all succeeded, and the trigger was present, absent and present again. Both trigger tests in `test_migrations.py` fail without the migration. `schema.md` is updated. Resolved: "Backend tests" passed in CI on PR #198 (run 51228464104), including both trigger tests, and the smoke test migrated a fresh database to head.
 
 ### BL-2: Two squad seed files fail, and seeding reports success (Low, Confirmed)
 
