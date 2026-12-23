@@ -66,7 +66,7 @@ Run backend commands from `backend/` with its virtual environment active, and fr
 | Frontend coverage (as CI)  | `npm run test:coverage`                                                                      |
 | Frontend build             | `npm run build`                                                                              |
 | Frontend mutation tests    | `npm run test:mutation` (report: `frontend/reports/mutation/index.html`)                     |
-| Full stack locally         | `docker compose up --build`, then `docker compose exec backend alembic upgrade head`         |
+| Full stack locally         | `docker compose up --build` (the backend applies migrations on startup)                      |
 | Seed the local database    | `.\database\scripts\seeds\seed-all.ps1`, from the repository root, in PowerShell             |
 
 Notes:
@@ -75,7 +75,7 @@ Notes:
 - Apply formatting and lint fixes (`ruff format`, `ruff check --fix`, `npx prettier --write`, `npx eslint --fix`) only to the files you changed. Never run them repository-wide, for example `npm run format` or `ruff format .`. Read-only checks such as `ruff check .`, `ruff format --check .`, `npm run lint` and `npm run format:check` may run repository-wide. CI is the authoritative formatting gate.
 - A PostToolUse hook ([.claude/hooks/format-edited-file.mjs](.claude/hooks/format-edited-file.mjs)) formats each file changed by the Edit, Write or MultiEdit tools: Ruff for `backend/**/*.py`, Prettier for `frontend/**`. It does not cover files changed through shell commands, file-writing MCP tools or the IDE: format those manually. If it warns that a formatter is unavailable, the file was not formatted. Its `FORMAT_HOOK_*` overrides are for testing the hook only; never set them in normal sessions.
 - On Windows PowerShell 5.1, `pip freeze > requirements.txt` writes UTF-16. Use `cmd /c "python -m pip freeze > requirements.txt"`.
-- Integration tests use `postgres:16` in testcontainers. Docker Compose uses `postgres:18`.
+- Integration tests build their schema with `alembic upgrade head` on `postgres:18` in testcontainers, the same major version as Docker Compose and Neon.
 
 ## Conventions
 

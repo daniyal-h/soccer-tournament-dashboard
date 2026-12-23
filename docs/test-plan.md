@@ -110,7 +110,7 @@ Tooling:
 
 - `pytest`
 - `HTTPX`
-- PostgreSQL (Docker)
+- PostgreSQL 18 (Docker, testcontainers), with the schema built by `alembic upgrade head`
 
 Coverage areas:
 
@@ -120,6 +120,7 @@ Coverage areas:
 - repository behaviour
 - middleware behaviour
 - cache integration
+- migrations: a single head, the migrated schema matches the models, and every `updated_at` column has its trigger
 
 Run:
 

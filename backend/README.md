@@ -476,11 +476,13 @@ Run unit tests:
 pytest tests/unit
 ```
 
-Run integration tests:
+Run integration tests (Docker must be running):
 
 ```bash
 pytest tests/integration
 ```
+
+The integration tests start a `postgres:18` container, the same major version as Docker Compose and Neon, and build its schema with `alembic upgrade head`, so a broken migration fails them. `tests/integration/test_migrations.py` also checks that the migrated schema matches the models, that there is a single migration head, and that every `updated_at` column has its trigger.
 
 Run mutation tests:
 

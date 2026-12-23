@@ -339,3 +339,31 @@ Every refresh write replaces or upserts one tournament's (or one match's) rows, 
 - A final postponed by more than a day past `end_date` is not picked up. The tournament's `end_date` would need correcting.
 - A crashed run's job stays `running` until the next run of the same job starts, so after a tournament's last scheduled run it can remain `running`. This only affects the delay notice for live matches, and none are live by then.
 - Overlapping runs can both call API-Football for the same tournament, which uses extra quota.
+
+## 17. Migrations Applied at Startup and Tested on the Production PostgreSQL Version
+
+**Status:** Accepted (2026-12-22, #188).
+
+**Decision:**
+- Every environment applies the Alembic migrations when the backend starts. The backend Dockerfile (used by Render) already ran `alembic upgrade head` before the server; Docker Compose now does the same instead of overriding it, and the CI smoke test no longer runs a separate migration step.
+- The integration tests build their schema with `alembic upgrade head` instead of `Base.metadata.create_all`, and check that the migrated schema matches the models (`alembic.autogenerate.compare_metadata`), that the history has one head, and that every `updated_at` column has its trigger.
+- Neon (PostgreSQL 18.7, checked by the maintainer on 2026-12-22), Docker Compose and the integration tests all use PostgreSQL 18.
+
+**Alternatives considered:**
+- Keeping the manual `docker compose exec backend alembic upgrade head` step
+- A separate CI job that runs the migrations, instead of running them in the existing integration tests
+- A full `downgrade base` and `upgrade head` round trip in the tests
+- Keeping PostgreSQL 16 for the tests
+
+**Reasoning:**
+
+`create_all` builds the schema from the models, so a broken migration, a migration that disagrees with the models, or a missing trigger could not fail any test. Before this change the `player_leaderboards` table had no `updated_at` trigger, which went unnoticed. Running the existing integration tests on the migrated schema tests the migrations on every push inside the required "Backend tests" job, with no new required check to coordinate with branch protection.
+
+Applying migrations at startup in Compose makes a fresh local stack usable with one command and matches what Render already does. A failed migration stops the backend from starting, which the CI smoke test then reports.
+
+A downgrade round trip was not added because downgrades never run in a deployed environment, and an existing applied migration with a broken downgrade could not be fixed in place. New migrations with a `downgrade()` are still checked manually on a disposable database, as `CLAUDE.md` requires.
+
+**Limitations:**
+- The drift check does not compare everything: by default Alembic does not compare server defaults, enum values or triggers. Trigger coverage has its own test; enum values are covered only by the tests that use them.
+- Only the major version is aligned. Neon applies minor updates itself, and the `postgres:18` image tag follows the latest 18.x release.
+- In Compose, `--reload` restarts only the server, not the migration, so new migrations are applied when the backend container restarts.
