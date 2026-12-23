@@ -5,11 +5,13 @@
 This document defines the v1 PostgreSQL schema for MatchTrack.  
 It covers the eleven current tables in the schema, including two junction tables: `tournament_teams` and `team_players`.
 
-The source of truth is the SQLAlchemy models in `backend/app/models/` and the Alembic migrations in `backend/alembic/versions/` (head revision `960fc64c848a` as of 2026-12-20). Enum values are defined in `backend/app/models/enums.py`.
+The source of truth is the SQLAlchemy models in `backend/app/models/` and the Alembic migrations in `backend/alembic/versions/` (head revision `b2c4e6f8a1d3` as of 2026-12-22). Enum values are defined in `backend/app/models/enums.py`.
 
 All timestamps are stored in UTC (`timestamp with time zone`).
 
-Tables using the shared `TimestampMixin` (`tournaments`, `teams`, `players`, `matches`, `standings`, `match_events`, `player_leaderboards`) also have `created_at` and `updated_at` columns, which default to the insert time. `updated_at` is maintained by a database trigger (`set_updated_at()`) on `tournaments`, `teams`, `players`, `matches`, `standings` and `match_events`; `player_leaderboards` has no such trigger, as its rows are replaced rather than updated on refresh. These two columns are omitted from the tables below.
+Tables using the shared `TimestampMixin` (`tournaments`, `teams`, `players`, `matches`, `standings`, `match_events`, `player_leaderboards`) also have `created_at` and `updated_at` columns, which default to the insert time. `updated_at` is maintained by a database trigger (`set_updated_at()`, one `trg_<table>_updated_at` trigger per table) on every one of these tables. The `player_leaderboards` trigger was added in `b2c4e6f8a1d3`: its rows are replaced on refresh, but the seed files update them in place. These two columns are omitted from the tables below.
+
+The schema targets PostgreSQL 18, the major version used by Neon (production), Docker Compose and the integration tests.
 
 ---
 
