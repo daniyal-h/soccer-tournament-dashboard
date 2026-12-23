@@ -32,7 +32,6 @@ $seedFiles = @(
     "database/scripts/seeds/static/copa-america-2024/01-teams.sql",
     "database/scripts/seeds/static/africa-cup-of-nations-2025/01-teams.sql",
     "database/scripts/seeds/static/club-world-cup-2025/01-teams.sql",
-    "database/scripts/seeds/static/world-cup-2026/01-teams.sql",
 
     # tournament teams
     "database/scripts/seeds/static/world-cup-2026/02-tournament-teams.sql",
@@ -41,7 +40,6 @@ $seedFiles = @(
     "database/scripts/seeds/static/copa-america-2024/02-tournament-teams.sql",
     "database/scripts/seeds/static/africa-cup-of-nations-2025/02-tournament-teams.sql",
     "database/scripts/seeds/static/club-world-cup-2025/02-tournament-teams.sql",
-    "database/scripts/seeds/static/world-cup-2026/02-tournament-teams.sql",
 
     # standings
     "database/scripts/seeds/static/world-cup-2026/03-standings.sql",
