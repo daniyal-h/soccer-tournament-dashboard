@@ -66,7 +66,7 @@ Run backend commands from `backend/` with its virtual environment active, and fr
 | Frontend coverage (as CI)  | `npm run test:coverage`                                                                      |
 | Frontend build             | `npm run build`                                                                              |
 | Frontend mutation tests    | `npm run test:mutation` (report: `frontend/reports/mutation/index.html`)                     |
-| Full stack locally         | `docker compose up --build`, then `docker compose exec backend alembic upgrade head`         |
+| Full stack locally         | `docker compose up --build` (the backend applies migrations on startup)                      |
 | Seed the local database    | `.\database\scripts\seeds\seed-all.ps1`, from the repository root, in PowerShell             |
 
 Notes:

@@ -243,11 +243,8 @@ jobs:
                   docker compose logs backend
                   exit 1
 
-            # Compose overrides the image command that runs migrations, so apply them here
-            - name: Apply database migrations
-              run: docker compose exec -T backend alembic upgrade head
-
-            # HTTP 200 alone is not enough: /health reports failed checks in its JSON body
+            # HTTP 200 alone is not enough: /health reports failed checks in its JSON body.
+            # Status ok also shows that the migrations applied by the Compose command succeeded
             - name: Check backend health status
               run: |
                   for i in {1..10}; do

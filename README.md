@@ -204,12 +204,12 @@ docker compose up -d --build
 
 ---
 
-5. Apply database migrations
+5. Database migrations
 
-Docker Compose overrides the backend image's default start command, so migrations are not applied automatically. With the stack running, apply them once (and again after pulling new migrations):
+The backend container runs `alembic upgrade head` before starting the server, so the schema is created on an empty database and updated after pulling new migrations. If a migration fails, the backend does not start; see `docker compose logs backend`. After pulling new migrations while the stack is running, restart the backend:
 
 ```bash
-docker compose exec backend alembic upgrade head
+docker compose restart backend
 ```
 
 ---
@@ -360,7 +360,7 @@ Every push to a feature branch runs linting and the full test suite via GitHub A
 feature branch → PR → CI (lint + test + SonarCloud) → merge to main → auto-deploy to staging → manual promotion to production
 ```
 
-The Docker build and smoke test job builds both images, applies the migrations with `alembic upgrade head`, and passes only when `/api/v1/health` reports `"status": "ok"`. An HTTP 200 alone is not enough.
+The Docker build and smoke test job builds both images, starts the stack (the backend applies the migrations on startup), and passes only when `/api/v1/health` reports `"status": "ok"`. An HTTP 200 alone is not enough.
 
 ### Backend Deployment Verification
 
