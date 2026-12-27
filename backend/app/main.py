@@ -1,6 +1,8 @@
 import sentry_sdk
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.v1.api import api_router
 from app.api.v1.routers import testing
@@ -8,7 +10,13 @@ from app.core.config import settings
 from app.middleware.logging import RequestLoggingMiddleware
 from app.middleware.rate_limit import setup_rate_limiting
 from app.middleware.security_headers import setup_security_headers
-from app.schemas.errors import AppError, app_error_handler
+from app.schemas.errors import (
+    AppError,
+    app_error_handler,
+    http_exception_handler,
+    unhandled_error_handler,
+    validation_error_handler,
+)
 
 # skip Sentry if not given for cases such as when running unit tests
 if settings.SENTRY_DSN:
@@ -22,7 +30,11 @@ if settings.SENTRY_DSN:
 
 app = FastAPI(title="MatchTrack API")
 
+# every error response uses the envelope built in app/schemas/errors.py
 app.add_exception_handler(AppError, app_error_handler)
+app.add_exception_handler(RequestValidationError, validation_error_handler)
+app.add_exception_handler(StarletteHTTPException, http_exception_handler)
+app.add_exception_handler(Exception, unhandled_error_handler)
 
 setup_security_headers(app)
 setup_rate_limiting(app)

@@ -1,12 +1,12 @@
 import logging
 from collections.abc import Generator
 
-from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from app.core.config import settings
+from app.schemas.errors import ServiceUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +29,7 @@ def get_db() -> Generator[Session, None, None]:
     except OperationalError:
         logger.warning("Database connection failed")
 
-        raise HTTPException(
-            status_code=503,
-            detail="Database temporarily unavailable",
-        )
+        raise ServiceUnavailableError("Database temporarily unavailable")
 
     finally:
         db.close()

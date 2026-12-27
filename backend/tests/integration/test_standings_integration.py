@@ -162,3 +162,10 @@ def test_standings_invalid_group_returns_422(
     response = client.get("/api/v1/tournaments/1/standings?group=Z")
 
     assert response.status_code == 422
+    assert response.json() == {
+        "error": {
+            "status": 422,
+            "code": "VALIDATION_ERROR",
+            "message": "Invalid request: query.group",
+        }
+    }
