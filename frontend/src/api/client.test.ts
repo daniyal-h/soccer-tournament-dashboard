@@ -251,6 +251,55 @@ describe('apiGet', () => {
     }
   });
 
+  it('keeps the message of the backend rate-limit response', async () => {
+    // the exact body built by rate_limit_handler in backend/app/schemas/errors.py
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 429,
+      json: async () => ({
+        error: {
+          status: 429,
+          code: 'RATE_LIMITED',
+          message: 'Rate limit exceeded. Please try again later.',
+        },
+      }),
+    });
+
+    try {
+      await apiGet('/limited');
+      throw new Error('Expected apiGet to throw');
+    } catch (error) {
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(429);
+      expect((error as ApiError).code).toBe('RATE_LIMITED');
+      expect((error as ApiError).message).toBe('Rate limit exceeded. Please try again later.');
+    }
+  });
+
+  it('keeps the code but not the message of a service unavailable response', async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 503,
+      json: async () => ({
+        error: {
+          status: 503,
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Database temporarily unavailable',
+        },
+      }),
+    });
+
+    try {
+      await apiGet('/unavailable');
+      throw new Error('Expected apiGet to throw');
+    } catch (error) {
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(503);
+      expect((error as ApiError).code).toBe('SERVICE_UNAVAILABLE');
+      expect((error as ApiError).message).toBe('Something went wrong.');
+    }
+  });
+
   it('falls back to UNKNOWN_ERROR when backend error code is missing', async () => {
     mockFetch.mockResolvedValueOnce({
       ok: false,
