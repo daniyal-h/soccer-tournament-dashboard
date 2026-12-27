@@ -121,6 +121,8 @@ Coverage areas:
 - middleware behaviour
 - cache integration
 - migrations: a single head, the migrated schema matches the models, and every `updated_at` column has its trigger
+- the error envelope for validation, unknown-route, wrong-method, unhandled and database-unavailable errors (unit tests in `tests/unit/core/test_error_handlers.py`)
+- the committed OpenAPI snapshot matches the app (`tests/unit/test_openapi_snapshot.py`)
 
 Run:
 
@@ -140,6 +142,7 @@ Coverage areas:
 - component interaction flows
 - API integration behaviour
 - loading/error states
+- API contract: `src/api/contract.test.ts` checks every API function and type guard against sample responses built from the backend's OpenAPI snapshot (`docs/api/openapi.json`), and the error envelope (see [Contract Snapshot](api/v1.md#contract-snapshot))
 
 Run:
 

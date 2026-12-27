@@ -49,9 +49,9 @@ The approval, testing and documentation rules in [CLAUDE.md](../../CLAUDE.md) ap
 | Low      | D-13       | Seeding duplicates and Windows-only seeding               | Resolved    | 4     | #188  |
 | Low      | D-16       | `player_leaderboards.updated_at` has no trigger           | Resolved    | 4     | #188  |
 | Low      | BL-2       | Two squad seed files fail, and seeding reports success    | Confirmed   | 4     | —     |
-| Low      | D-3        | Frontend uses the wrong rate-limit error code             | Confirmed   | 5     | —     |
-| Low      | D-7        | Error bodies outside the standard envelope                | Improvement | 5     | —     |
-| Low      | D-14       | Frontend types not checked against backend schemas        | Improvement | 5     | —     |
+| Low      | D-3        | Frontend uses the wrong rate-limit error code             | Implemented | 5     | #189  |
+| Low      | D-7        | Error bodies outside the standard envelope                | Implemented | 5     | #189  |
+| Low      | D-14       | Frontend types not checked against backend schemas        | Implemented | 5     | #189  |
 | Low      | FR-5       | Test plan describes cache behaviour that does not exist   | Confirmed   | 6     | —     |
 | Low      | D-9        | Old project name and placeholder web manifest             | Confirmed   | 6     | —     |
 | Low      | D-11       | Frontend cleanup                                          | Improvement | 6     | —     |
@@ -397,7 +397,7 @@ No cross-platform entry point was added, since nobody has needed one. Seeding st
 
 ## Theme 5: API Contract
 
-### D-3: Frontend uses the wrong rate-limit error code (Low, Confirmed)
+### D-3: Frontend uses the wrong rate-limit error code (Low, Implemented)
 
 **Evidence:** `frontend/src/api/client.ts:30` lists `TOO_MANY_REQUESTS` as a safe error code, but the backend sends `RATE_LIMITED` (`schemas/errors.py:42,67`). `apiErrorHelper.ts:32` already handles `RATE_LIMITED`, so the visible effect is small.
 
@@ -405,9 +405,11 @@ No cross-platform entry point was added, since nobody has needed one. Seeding st
 
 **Acceptance criteria:**
 
-- [ ] A Vitest test covers a 429 response using the backend's real error body.
+- [x] A Vitest test covers a 429 response using the backend's real error body.
 
-### D-7: Error bodies outside the standard envelope (Low, Improvement)
+**Implementation (#189, 2026-12-27):** `SAFE_ERROR_CODES` in `client.ts` lists `RATE_LIMITED` instead of `TOO_MANY_REQUESTS`, so `ApiError` keeps the backend's rate-limit message. A `client.test.ts` case uses the exact body from `rate_limit_handler` and fails without the change. The message shown to users still comes from `apiErrorHelper.ts` and is unchanged. Verified locally. Resolved once CI passes on the pull request.
+
+### D-7: Error bodies outside the standard envelope (Low, Implemented)
 
 **Evidence:** a missing `Authorization` header gives FastAPI's 422, because `core/auth.py` uses `Header(...)`. `get_db` raises a plain `HTTPException(503)`, and validation errors use `{"detail": [...]}`. `docs/api/v1.md` documents all of this.
 
@@ -415,9 +417,20 @@ No cross-platform entry point was added, since nobody has needed one. Seeding st
 
 **Acceptance criteria:**
 
-- [ ] If changed, each case returns the standard envelope and is tested, and `docs/api/v1.md` and the frontend error handling are updated.
+- [x] If changed, each case returns the standard envelope and is tested, and `docs/api/v1.md` and the frontend error handling are updated.
 
-### D-14: Frontend types not checked against backend schemas (Low, Improvement)
+**Implementation (#189, 2026-12-27):** the maintainer chose to standardize and keep the status codes, since monitors that check only the status are then unaffected. See [ADR 18](../decisions.md#18-one-error-envelope-for-every-error-response).
+
+- `error_response` in `schemas/errors.py` builds every error body. New handlers cover `422` (`VALIDATION_ERROR`, naming the invalid parameters but not their values), `404` and `405` from routing (`NOT_FOUND`, `METHOD_NOT_ALLOWED`, keeping `Allow`) and unhandled exceptions (`500`, `INTERNAL_ERROR`).
+- `get_db` raises the new `ServiceUnavailableError` (`503`, `SERVICE_UNAVAILABLE`), also for `/health`.
+- A missing admin `Authorization` header still returns `422`, now in the envelope.
+- `tests/unit/core/test_error_handlers.py` covers each case. Every case of the new behaviour fails against the old code. The standings integration test checks the `422` body on the migrated database.
+- The frontend already reads the envelope. New codes fall through to the generic, retryable state; a `client.test.ts` case covers `503`.
+- On a separate local Compose project (`-p matchtrack189`, removed afterwards), each case returned the envelope with its old status code, including `503` on `/tournaments` and `/health` with the database container stopped.
+
+Verified locally. Resolved once CI passes on the pull request.
+
+### D-14: Frontend types not checked against backend schemas (Low, Implemented)
 
 **Evidence:** `frontend/src/types/` and the guards in `frontend/src/api/` are written by hand to match `backend/app/schemas/`. Nothing checks that they agree.
 
@@ -425,7 +438,16 @@ No cross-platform entry point was added, since nobody has needed one. Seeding st
 
 **Acceptance criteria:**
 
-- [ ] Renaming or removing a backend response field causes an automated check to fail.
+- [x] Renaming or removing a backend response field causes an automated check to fail.
+
+**Implementation (#189, 2026-12-27):** the maintainer chose a committed OpenAPI snapshot tested against the existing guards, with no new dependency and no CI change. See [ADR 19](../decisions.md#19-api-contract-check-committed-openapi-snapshot-and-guard-tests) and [Contract Snapshot](../api/v1.md#contract-snapshot).
+
+- `docs/api/openapi.json` is generated by `python -m app.openapi_snapshot`. `tests/unit/test_openapi_snapshot.py` fails when it is out of date.
+- `frontend/src/api/contract.test.ts` builds samples with every declared field, covering every enum value and both sides of every nullable field. Each frontend API function must accept them, and each frontend-facing GET route must have a function requesting the documented path. `frontend/vitest.global-setup.ts` loads the snapshot.
+- Negative check: renaming `TeamStandingsSummary.points` failed the snapshot test. After regenerating the snapshot, 20 contract cases for standings and team profile failed. The change was reverted.
+- **Mismatch found:** `TeamProfileResponse.group` is nullable, but `isTeamProfileResponse` rejected `null`, so the profile of a team without a group failed to load. The maintainer chose to accept `null`. `TeamProfile.group` is `string | null`, and the header hides the group badge when it is `null`. In `teamsApi.test.ts`, `null` was removed from the "rejects invalid group" cases and an "accepts a null group" test was added. Whether production has teams without a group was not checked.
+
+Verified locally. Resolved once CI passes on the pull request.
 
 ## Theme 6: Documentation and Cleanup
 
