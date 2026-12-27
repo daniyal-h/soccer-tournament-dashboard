@@ -39,7 +39,7 @@ function isTeamProfileResponse(value: unknown): value is TeamProfile {
 
   return (
     isTeamSummary(teamProfile.team) &&
-    typeof teamProfile.group === 'string' &&
+    (typeof teamProfile.group === 'string' || teamProfile.group === null) &&
     (isStandingStats(teamProfile.standing) || teamProfile.standing === null)
   );
 }

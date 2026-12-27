@@ -20,7 +20,7 @@ export interface TournamentTeamOptions {
 
 export interface TeamProfile {
   team: TeamSummary;
-  group: string;
+  group: string | null;
   standing: StandingStats | null;
 }
 
