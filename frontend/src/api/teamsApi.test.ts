@@ -308,7 +308,21 @@ describe('getTeamProfile', () => {
     ).rejects.toThrow('Invalid team profile response');
   });
 
-  it.each([null, undefined, 2, {}])('rejects invalid group %#', async (group) => {
+  it('accepts a null group for a team that has no group', async () => {
+    const profile = { ...validTeamProfile, group: null };
+
+    mockedApiGet.mockResolvedValueOnce(profile);
+
+    await expect(
+      getTeamProfile({
+        tournament_id: 12,
+        team_id: 34,
+      }),
+    ).resolves.toEqual(profile);
+  });
+
+  // null is valid: the backend sends it for a team without a group (#189)
+  it.each([undefined, 2, {}])('rejects invalid group %#', async (group) => {
     mockedApiGet.mockResolvedValueOnce({
       ...validTeamProfile,
       group,

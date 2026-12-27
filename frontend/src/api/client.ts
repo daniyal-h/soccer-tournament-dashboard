@@ -27,7 +27,7 @@ export class ApiError extends Error {
   }
 }
 
-const SAFE_ERROR_CODES = new Set(['NOT_FOUND', 'BAD_REQUEST', 'CONFLICT', 'TOO_MANY_REQUESTS']);
+const SAFE_ERROR_CODES = new Set(['NOT_FOUND', 'BAD_REQUEST', 'CONFLICT', 'RATE_LIMITED']);
 
 /**
  * A generic GET request runner for the given path

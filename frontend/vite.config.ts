@@ -16,6 +16,8 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: './src/setupTests.ts',
+    // provides the backend's OpenAPI snapshot to src/api/contract.test.ts
+    globalSetup: './vitest.global-setup.ts',
     exclude: ['**/node_modules/**', '**/dist/**', '**/.stryker-tmp/**'],
     coverage: {
       provider: 'v8',

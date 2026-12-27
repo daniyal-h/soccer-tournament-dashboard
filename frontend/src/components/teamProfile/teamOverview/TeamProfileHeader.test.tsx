@@ -23,6 +23,13 @@ describe('TeamProfileHeader', () => {
     expect(screen.getByText('Group B')).toBeInTheDocument();
   });
 
+  it('does not render a group badge when the team has no group', () => {
+    render(<TeamProfileHeader teamProfile={{ ...teamProfile, group: null }} />);
+
+    expect(screen.getByRole('heading', { name: 'Canada' })).toBeInTheDocument();
+    expect(screen.queryByText(/^Group/)).not.toBeInTheDocument();
+  });
+
   it('renders the team logo when logo_url exists', () => {
     render(<TeamProfileHeader teamProfile={teamProfile} />);
 

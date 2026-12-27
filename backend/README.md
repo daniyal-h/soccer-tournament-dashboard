@@ -374,7 +374,7 @@ The scheduler only triggers endpoints. It does not contain API-Football credenti
 
 ## Error Handling
 
-Application errors are raised as `AppError` subclasses (`app/schemas/errors.py`) and converted by a central exception handler registered in `app/main.py` into the standard response shape:
+Application errors are raised as `AppError` subclasses (`app/schemas/errors.py`) and converted by a central exception handler registered in `app/main.py` into the standard response shape. Request validation, unknown routes, wrong methods and unhandled exceptions have their own handlers in the same module, so every error response uses this shape:
 
 ```json
 {
@@ -388,11 +388,22 @@ Application errors are raised as `AppError` subclasses (`app/schemas/errors.py`)
 
 Rules:
 
-- Known errors return controlled messages (`NOT_FOUND`, `UNAUTHORIZED`, `RATE_LIMITED`)
+- Known errors return controlled messages (`NOT_FOUND`, `UNAUTHORIZED`, `RATE_LIMITED`, `SERVICE_UNAVAILABLE`)
 - Route handlers do not catch exceptions themselves; services raise `AppError` subclasses
-- Request validation errors (`422`) and database-unavailable errors (`503`) currently use FastAPI's default `{"detail": ...}` body rather than the standard shape
-- Unhandled exceptions return a generic 500 response
+- Request validation errors return `422` with code `VALIDATION_ERROR`, naming the invalid parameters without repeating their values
+- Unhandled exceptions return `500` with code `INTERNAL_ERROR` and a generic message
 - Sentry captures unhandled failures when `SENTRY_DSN` is set
+- The codes are listed in [docs/api/v1.md](../docs/api/v1.md#error-format)
+
+### API Contract Snapshot
+
+`docs/api/openapi.json` is a committed snapshot of the OpenAPI schema. `tests/unit/test_openapi_snapshot.py` fails when it is out of date, and the frontend contract test checks the frontend's type guards against it. After changing a route or response model, regenerate it and commit it with the change:
+
+```bash
+python -m app.openapi_snapshot
+```
+
+See [Contract Snapshot](../docs/api/v1.md#contract-snapshot).
 
 ---
 

@@ -27,7 +27,9 @@ const TeamProfileHeader = ({ teamProfile }: TeamProfileHeaderProps) => {
           </p>
         </div>
 
-        <div className="rounded-full border px-4 py-1 text-sm font-semibold">Group {group}</div>
+        {group !== null && (
+          <div className="rounded-full border px-4 py-1 text-sm font-semibold">Group {group}</div>
+        )}
       </div>
     </Card>
   );
